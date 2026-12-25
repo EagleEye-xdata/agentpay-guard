@@ -80,6 +80,8 @@ paths:
                 scopes: { type: array, items: { type: string } }
                 category: { type: string, default: general }
                 currency: { type: string, pattern: '^[A-Z]{3}$', default: INR }
+                dailyLimitPaise: { type: integer, format: int64, minimum: 1 }
+                monthlyLimitPaise: { type: integer, format: int64, minimum: 1 }
       responses:
         '201': { description: Permission created }
         '400': { $ref: '#/components/responses/BadRequest' }

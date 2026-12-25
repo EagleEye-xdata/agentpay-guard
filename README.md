@@ -14,6 +14,7 @@ The system demonstrates:
 
 - HMAC-signed permissions that bind merchant, limits, expiry, and item.
 - Currency-aware accounts and signed permissions; cross-currency ledger transfers are rejected.
+- Signed daily and monthly spending caps enforced against calendar-period ledger usage.
 - Per-key API rate limiting with a clear `429` response when the limit is exceeded.
 - Idempotency keys so retries cannot charge twice.
 - PostgreSQL row locks for concurrent budget and balance checks.

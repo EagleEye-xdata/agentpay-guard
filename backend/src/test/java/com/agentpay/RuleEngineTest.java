@@ -56,5 +56,9 @@ class RuleEngineTest {
                 .contains("Category 'grocery' is not allowed for this permission");
         assertThat(rules.brokenRules(p, 0, false, "freshkart", "laptop-stand", "general", "USD", 100, now))
                 .contains("Currency 'USD' is not allowed for this permission");
+        Permission capped = new Permission(UUID.randomUUID(), "asha", 2000, 5000, 1500,
+                now.plusSeconds(60), List.of("freshkart"), "laptop-stand", List.of("payments"), "general", "INR", 1000, 3000);
+        assertThat(rules.brokenRules(capped, 900, 900, 0, false, "freshkart", "laptop-stand", "general", "INR", 200, now))
+                .contains("Daily spending limit would be exceeded");
     }
 }
