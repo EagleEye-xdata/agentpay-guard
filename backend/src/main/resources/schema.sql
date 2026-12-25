@@ -16,6 +16,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     revoked    BOOLEAN NOT NULL DEFAULT FALSE
 );
 
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+    bucket_key    TEXT PRIMARY KEY,
+    window_start  TIMESTAMPTZ NOT NULL,
+    request_count INTEGER NOT NULL CHECK (request_count > 0)
+);
+
 CREATE TABLE IF NOT EXISTS accounts (
     id            TEXT PRIMARY KEY,
     kind          TEXT   NOT NULL CHECK (kind IN ('USER', 'MERCHANT', 'BANK')),
