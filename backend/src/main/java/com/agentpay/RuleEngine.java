@@ -1,0 +1,29 @@
+package com.agentpay;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.stereotype.Component;
+
+/** The heart of the project: plain if-conditions. No AI is involved in this decision. */
+@Component
+public class RuleEngine {
+
+    /** Returns every broken rule. An empty list means the payment is allowed. */
+    public List<String> brokenRules(Permission p, long alreadySpent, boolean revoked,
+                                    String merchant, long amount, Instant now) {
+        List<String> broken = new ArrayList<>();
+        if (amount <= 0) broken.add("Amount must be more than zero");
+        if (revoked) broken.add("Permission was cancelled by the user");
+        if (!now.isBefore(p.expiresAt())) broken.add("Permission has expired");
+        if (!p.merchants().contains(merchant)) broken.add("Merchant '" + merchant + "' is not on the allowed list");
+        if (amount > p.maxPerPayment()) broken.add("Amount is over the per-payment limit");
+        // Written as a subtraction because "alreadySpent + amount" could overflow a long.
+        if (amount > p.maxTotal() - alreadySpent) broken.add("Total budget would be exceeded");
+        return broken;
+    }
+
+    public boolean needsUser(Permission p, long amount) {
+        return amount > p.askAbove();
+    }
+}

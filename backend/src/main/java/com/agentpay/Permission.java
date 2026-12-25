@@ -1,0 +1,16 @@
+package com.agentpay;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/** What the user allows the agent to do. */
+public record Permission(
+        UUID id,
+        String accountId,
+        long maxPerPayment,
+        long maxTotal,
+        long askAbove,          // above this amount, the user must confirm
+        Instant expiresAt,
+        List<String> merchants) {
+}

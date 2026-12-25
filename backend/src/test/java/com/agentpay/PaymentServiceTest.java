@@ -1,0 +1,139 @@
+package com.agentpay;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** Runs against a real PostgreSQL, because locks can't be tested properly with a fake one. */
+@SpringBootTest
+@Import(LocalRun.TemporaryDatabase.class)
+class PaymentServiceTest {
+    @Autowired PaymentService service;
+    @Autowired Ledger ledger;
+    @Autowired AuditLog audit;
+    @Autowired JdbcClient db;
+    private String account;
+
+    @BeforeEach
+    void openAccount() {
+        account = "t-" + UUID.randomUUID().toString().substring(0, 8);
+        service.openAccount(account, 10_000);
+    }
+
+    @AfterEach
+    void booksAreAlwaysCorrect() {
+        assertThat(ledger.isBalanced()).isTrue();
+        assertThat(audit.firstDamagedRow()).isZero();
+    }
+
+    private PaymentService.Granted grant(long each, long total, long askAbove) {
+        return service.grant(account, each, total, askAbove, 600, List.of("freshkart"));
+    }
+
+    private long balance() {
+        return db.sql("SELECT balance_paise FROM accounts WHERE id = ?").param(account).query(Long.class).single();
+    }
+
+    @Test
+    void sameRequestTwiceChargesOnce() {
+        String token = grant(2000, 5000, 5000).permissionToken();
+        var first = service.pay(token, "order-1", "freshkart", 500);
+        var second = service.pay(token, "order-1", "freshkart", 500);
+        assertThat(second.id()).isEqualTo(first.id());
+        assertThat(balance()).isEqualTo(9500);
+        assertThatThrownBy(() -> service.pay(token, "order-1", "freshkart", 900)).hasMessageContaining("already used");
+    }
+
+    @Test
+    void tenPaymentsAtOnceCannotBreakTheBudget() throws Exception {
+        String token = grant(2000, 5000, 5000).permissionToken();
+        var results = atOnce(10, i -> service.pay(token, "k" + i, "freshkart", 1400));
+        assertThat(results).filteredOn(p -> p.status().equals("APPROVED")).hasSize(3);
+        assertThat(balance()).isEqualTo(10_000 - 3 * 1400);
+    }
+
+    @Test
+    void sameRequestSentTenTimesAtOnceChargesOnce() throws Exception {
+        String token = grant(2000, 5000, 5000).permissionToken();
+        var results = atOnce(10, i -> service.pay(token, "same", "freshkart", 1400));
+        assertThat(results).extracting(PaymentService.Payment::id).containsOnly(results.get(0).id());
+        assertThat(balance()).isEqualTo(8600);
+    }
+
+    @Test
+    void twoPermissionsCannotOverspendOneBalance() throws Exception {
+        String a = grant(9000, 9000, 9000).permissionToken();
+        String b = grant(9000, 9000, 9000).permissionToken();
+        var results = atOnce(2, i -> service.pay(i == 0 ? a : b, "k", "freshkart", 9000));
+        assertThat(results).extracting(PaymentService.Payment::status).containsExactlyInAnyOrder("APPROVED", "BLOCKED");
+        assertThat(balance()).isEqualTo(1000);
+    }
+
+    @Test
+    void editedTokenIsBlocked() {
+        String token = grant(2000, 5000, 5000).permissionToken();
+        String edited = (token.charAt(0) == 'A' ? "B" : "A") + token.substring(1);
+        assertThat(service.pay(edited, "k", "freshkart", 100).reason()).contains("fake or was edited");
+        assertThat(balance()).isEqualTo(10_000);
+    }
+
+    @Test
+    void userApprovalStillObeysTheLimits() {
+        var g = grant(4000, 5000, 1500);
+        var one = service.pay(g.permissionToken(), "a", "freshkart", 3000);
+        var two = service.pay(g.permissionToken(), "b", "freshkart", 3000);
+        assertThat(one.status()).isEqualTo("PENDING");
+        assertThat(balance()).isEqualTo(10_000);
+        assertThat(service.decide(one.id(), g.permissionToken(), true).status()).isEqualTo("APPROVED");
+        assertThat(service.decide(two.id(), g.permissionToken(), true).reason()).contains("budget");
+        assertThat(balance()).isEqualTo(7000);
+        assertThatThrownBy(() -> service.decide(one.id(), g.permissionToken(), true)).hasMessageContaining("already");
+    }
+
+    @Test
+    void cancelledPermissionStopsWorking() {
+        var g = grant(2000, 5000, 5000);
+        service.revoke(g.permissionId());
+        assertThat(service.pay(g.permissionToken(), "k", "freshkart", 100).status()).isEqualTo("BLOCKED");
+    }
+
+    @Test
+    void editingTheAuditLogIsNoticed() {
+        long seq = db.sql("SELECT max(seq) FROM audit_log").query(Long.class).single();
+        String old = db.sql("SELECT details FROM audit_log WHERE seq = ?").param(seq).query(String.class).single();
+        db.sql("UPDATE audit_log SET details = 'nothing happened' WHERE seq = ?").param(seq).update();
+        assertThat(audit.firstDamagedRow()).isEqualTo(seq);
+        db.sql("UPDATE audit_log SET details = ? WHERE seq = ?").params(old, seq).update();
+    }
+
+    private List<PaymentService.Payment> atOnce(int n, java.util.function.IntFunction<PaymentService.Payment> job)
+            throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        try {
+            List<Callable<PaymentService.Payment>> jobs = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                int number = i;
+                jobs.add(() -> job.apply(number));
+            }
+            List<PaymentService.Payment> out = new ArrayList<>();
+            for (Future<PaymentService.Payment> f : pool.invokeAll(jobs)) out.add(f.get());
+            return out;
+        } finally {
+            pool.shutdown();
+        }
+    }
+}

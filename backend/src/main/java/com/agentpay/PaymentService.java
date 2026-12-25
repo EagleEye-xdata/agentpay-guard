@@ -1,0 +1,202 @@
+package com.agentpay;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Handles one payment request from start to finish. Read pay() first. */
+@Service
+public class PaymentService {
+    private static final String NAME = "[a-z0-9-]{1,40}";
+    private static final String KEY = "[A-Za-z0-9-]{1,80}";
+
+    private final JdbcClient db;
+    private final PermissionSigner signer;
+    private final RuleEngine rules;
+    private final Ledger ledger;
+    private final AuditLog audit;
+
+    public PaymentService(JdbcClient db, PermissionSigner signer, RuleEngine rules, Ledger ledger, AuditLog audit) {
+        this.db = db;
+        this.signer = signer;
+        this.rules = rules;
+        this.ledger = ledger;
+        this.audit = audit;
+    }
+
+    // ---------- Called by the AI agent ----------
+
+    @Transactional
+    public Payment pay(String token, String key, String merchant, long amount) {
+        require(token != null, "permissionToken is required");
+        require(key != null && key.matches(KEY), "idempotencyKey must be 1-80 letters, digits or dashes");
+        require(merchant != null && merchant.matches(NAME), "merchant is not a valid name");
+
+        // 1. Is the permission genuine?
+        Optional<Permission> read = signer.readToken(token);
+        if (read.isEmpty()) {
+            return save(null, null, null, merchant, amount, "BLOCKED", "Permission is fake or was edited");
+        }
+        Permission p = read.get();
+
+        // 2. Lock it. Payments using the same permission now go through one at a time.
+        State state = lock(p.id());
+
+        // 3. Seen this request before? Give the old answer and move no money.
+        Optional<Payment> old = db.sql("SELECT * FROM payments WHERE permission_id = ? AND idempotency_key = ?")
+                .params(p.id(), key).query(Payment.class).optional();
+        if (old.isPresent()) {
+            boolean same = old.get().merchant().equals(merchant) && old.get().amountPaise() == amount;
+            require(same, "idempotencyKey was already used for a different payment");
+            return old.get();
+        }
+
+        // 4. Check the rules.
+        List<String> broken = rules.brokenRules(p, state.spentPaise(), state.revoked(), merchant, amount, Instant.now());
+        if (!broken.isEmpty()) {
+            return save(p.id(), key, p.accountId(), merchant, amount, "BLOCKED", String.join("; ", broken));
+        }
+        if (rules.needsUser(p, amount)) {
+            return save(p.id(), key, p.accountId(), merchant, amount, "PENDING", "Large payment: waiting for the user");
+        }
+
+        // 5. Move the money.
+        UUID id = UUID.randomUUID();
+        if (!moveMoney(id, p, merchant, amount)) {
+            return save(p.id(), key, p.accountId(), merchant, amount, "BLOCKED", "Not enough balance");
+        }
+        return save(id, p.id(), key, p.accountId(), merchant, amount, "APPROVED", "All rules passed", true);
+    }
+
+    // ---------- Called by the user ----------
+
+    @Transactional
+    public Granted grant(String accountId, long maxPerPayment, long maxTotal, long askAbove,
+                         long validSeconds, List<String> merchants) {
+        require(maxPerPayment > 0 && maxTotal > 0 && askAbove >= 0, "Limits must be positive");
+        require(validSeconds > 0 && validSeconds <= 30L * 24 * 3600, "Permission can last at most 30 days");
+        require(merchants != null && !merchants.isEmpty(), "Choose at least one merchant");
+        require(kindOf(accountId).equals("USER"), "Unknown user account");
+        for (String m : merchants) require(kindOf(m).equals("MERCHANT"), "Unknown merchant: " + m);
+
+        Permission p = new Permission(UUID.randomUUID(), accountId, maxPerPayment, maxTotal, askAbove,
+                Instant.now().plusSeconds(validSeconds), List.copyOf(merchants));
+        db.sql("INSERT INTO permissions (id, account_id) VALUES (?, ?)").params(p.id(), accountId).update();
+        audit.add("PERMISSION_CREATED", "id=" + p.id() + " account=" + accountId + " merchants=" + merchants
+                + " maxPerPayment=" + maxPerPayment + " maxTotal=" + maxTotal);
+        return new Granted(p.id(), signer.createToken(p));
+    }
+
+    @Transactional
+    public void revoke(UUID permissionId) {
+        lock(permissionId);
+        db.sql("UPDATE permissions SET revoked = TRUE WHERE id = ?").param(permissionId).update();
+        audit.add("PERMISSION_REVOKED", "id=" + permissionId);
+    }
+
+    /** The user says yes or no to a PENDING payment. A yes still has to obey every limit. */
+    @Transactional
+    public Payment decide(UUID paymentId, String token, boolean approve) {
+        Permission p = signer.readToken(token == null ? "" : token)
+                .orElseThrow(() -> new IllegalArgumentException("Permission is fake or was edited"));
+        State state = lock(p.id());
+        Payment pay = db.sql("SELECT * FROM payments WHERE id = ? AND permission_id = ?")
+                .params(paymentId, p.id()).query(Payment.class).optional()
+                .orElseThrow(() -> new NoSuchElementException("Payment not found for this permission"));
+        require(pay.status().equals("PENDING"), "Payment was already decided");
+
+        String status = "BLOCKED";
+        String reason = "Rejected by the user";
+        if (approve) {
+            List<String> broken = rules.brokenRules(p, state.spentPaise(), state.revoked(),
+                    pay.merchant(), pay.amountPaise(), Instant.now());
+            if (!broken.isEmpty()) {
+                reason = String.join("; ", broken);
+            } else if (!moveMoney(paymentId, p, pay.merchant(), pay.amountPaise())) {
+                reason = "Not enough balance";
+            } else {
+                status = "APPROVED";
+                reason = "Approved by the user";
+            }
+        }
+        db.sql("UPDATE payments SET status = ?, reason = ? WHERE id = ?").params(status, reason, paymentId).update();
+        audit.add("PAYMENT_" + status, "id=" + paymentId + " reason=" + reason);
+        return db.sql("SELECT * FROM payments WHERE id = ?").param(paymentId).query(Payment.class).single();
+    }
+
+    @Transactional
+    public void openAccount(String id, long openingBalance) {
+        require(id != null && id.matches(NAME), "Account id must be 1-40 small letters, digits or dashes");
+        require(openingBalance > 0 && openingBalance <= 100_000_000_00L, "Opening balance is out of range");
+        int added = db.sql("INSERT INTO accounts (id, kind) VALUES (?, 'USER') ON CONFLICT DO NOTHING").param(id).update();
+        require(added == 1, "Account already exists");
+        ledger.transfer(UUID.randomUUID(), "bank", id, openingBalance);
+        audit.add("ACCOUNT_OPENED", "id=" + id + " openingBalance=" + openingBalance);
+    }
+
+    // ---------- Only for the "without guard" comparison ----------
+
+    /** What many quick demos do: trust the agent and check only the balance. */
+    @Transactional
+    public Payment payWithoutGuard(String accountId, String merchant, long amount) {
+        require(kindOf(accountId).equals("USER"), "Unknown user account");
+        require(kindOf(merchant).equals("MERCHANT"), "Unknown merchant");
+        UUID id = UUID.randomUUID();
+        boolean paid = ledger.transfer(id, accountId, merchant, amount);
+        return save(id, null, null, accountId, merchant, amount, paid ? "APPROVED" : "BLOCKED",
+                paid ? "NO GUARD: only the balance was checked" : "Not enough balance", false);
+    }
+
+    // ---------- Helpers ----------
+
+    private boolean moveMoney(UUID id, Permission p, String merchant, long amount) {
+        if (!ledger.transfer(id, p.accountId(), merchant, amount)) return false;
+        db.sql("UPDATE permissions SET spent_paise = spent_paise + ? WHERE id = ?").params(amount, p.id()).update();
+        return true;
+    }
+
+    private State lock(UUID permissionId) {
+        return db.sql("SELECT spent_paise, revoked FROM permissions WHERE id = ? FOR UPDATE")
+                .param(permissionId).query(State.class).optional()
+                .orElseThrow(() -> new NoSuchElementException("Permission not found"));
+    }
+
+    private String kindOf(String accountId) {
+        return db.sql("SELECT kind FROM accounts WHERE id = ?").param(accountId).query(String.class).optional().orElse("");
+    }
+
+    private Payment save(UUID permissionId, String key, String account, String merchant, long amount,
+                         String status, String reason) {
+        return save(UUID.randomUUID(), permissionId, key, account, merchant, amount, status, reason, true);
+    }
+
+    private Payment save(UUID id, UUID permissionId, String key, String account, String merchant, long amount,
+                         String status, String reason, boolean guarded) {
+        db.sql("""
+                INSERT INTO payments (id, permission_id, idempotency_key, account_id, merchant, amount_paise,
+                                      status, reason, guarded)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(id, permissionId, key, account, merchant, amount, status, reason, guarded).update();
+        audit.add("PAYMENT_" + status, "id=" + id + " merchant=" + merchant + " amount=" + amount + " reason=" + reason);
+        return db.sql("SELECT * FROM payments WHERE id = ?").param(id).query(Payment.class).single();
+    }
+
+    private static void require(boolean ok, String message) {
+        if (!ok) throw new IllegalArgumentException(message);
+    }
+
+    record State(long spentPaise, boolean revoked) {
+    }
+
+    public record Granted(UUID permissionId, String permissionToken) {
+    }
+
+    public record Payment(UUID id, UUID permissionId, String accountId, String merchant, long amountPaise,
+                          String status, String reason, boolean guarded, Instant createdAt) {
+    }
+}

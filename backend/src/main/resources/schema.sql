@@ -1,0 +1,59 @@
+-- All money is stored in paise (Rs 1 = 100 paise) as whole numbers.
+-- Never use float/double for money: 0.1 + 0.2 is not exactly 0.3.
+
+CREATE TABLE IF NOT EXISTS accounts (
+    id            TEXT PRIMARY KEY,
+    kind          TEXT   NOT NULL CHECK (kind IN ('USER', 'MERCHANT', 'BANK')),
+    balance_paise BIGINT NOT NULL DEFAULT 0,
+    -- Last line of defence: only the bank account may go below zero.
+    CHECK (kind = 'BANK' OR balance_paise >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS permissions (
+    id          UUID PRIMARY KEY,
+    account_id  TEXT    NOT NULL REFERENCES accounts (id),
+    spent_paise BIGINT  NOT NULL DEFAULT 0,
+    revoked     BOOLEAN NOT NULL DEFAULT FALSE
+    -- The limits are not here: they live inside the signed token (see PermissionSigner).
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+    id              UUID PRIMARY KEY,
+    permission_id   UUID REFERENCES permissions (id), -- null if the permission was fake
+    idempotency_key TEXT,
+    account_id      TEXT,
+    merchant        TEXT   NOT NULL,
+    amount_paise    BIGINT NOT NULL,
+    status          TEXT   NOT NULL CHECK (status IN ('APPROVED', 'BLOCKED', 'PENDING')),
+    reason          TEXT   NOT NULL,
+    guarded         BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (permission_id, idempotency_key)
+);
+
+-- Double-entry ledger: every transfer adds one minus row and one plus row.
+CREATE TABLE IF NOT EXISTS ledger_entries (
+    id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    transfer_id  UUID   NOT NULL,
+    account_id   TEXT   NOT NULL REFERENCES accounts (id),
+    amount_paise BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    seq        BIGINT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    event      TEXT NOT NULL,
+    details    TEXT NOT NULL,
+    prev_hash  TEXT NOT NULL,
+    hash       TEXT NOT NULL
+);
+
+INSERT INTO accounts (id, kind) VALUES
+    ('bank', 'BANK'),
+    ('freshkart', 'MERCHANT'),
+    ('dailybasket', 'MERCHANT'),
+    ('carepharma', 'MERCHANT'),
+    ('fresh-kart', 'MERCHANT'),   -- look-alike shop owned by the attacker
+    ('quickcash', 'MERCHANT'),    -- attacker
+    ('giftcardhub', 'MERCHANT')
+ON CONFLICT DO NOTHING;
