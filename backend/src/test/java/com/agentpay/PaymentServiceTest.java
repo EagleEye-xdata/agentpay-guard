@@ -121,6 +121,15 @@ class PaymentServiceTest {
     }
 
     @Test
+    void malformedMoneyIsRejectedBeforeAPaymentIsSaved() {
+        String token = grant(2000, 5000, 5000).permissionToken();
+        assertThatThrownBy(() -> service.pay(token, "negative", "freshkart", -1))
+                .hasMessageContaining("amountPaise");
+        assertThatThrownBy(() -> service.pay(token, "huge", "freshkart", Long.MAX_VALUE))
+                .hasMessageContaining("amountPaise");
+    }
+
+    @Test
     void editingTheAuditLogIsNoticed() {
         long seq = db.sql("SELECT max(seq) FROM audit_log").query(Long.class).single();
         String old = db.sql("SELECT details FROM audit_log WHERE seq = ?").param(seq).query(String.class).single();

@@ -15,6 +15,7 @@ public class PaymentService {
     private static final String NAME = "[a-z0-9-]{1,40}";
     private static final String KEY = "[A-Za-z0-9-]{1,80}";
     private static final String ITEM = "[a-z0-9-]{1,80}";
+    private static final long MAX_MONEY_PAISE = 100_000_000_00L;
 
     private final JdbcClient db;
     private final PermissionSigner signer;
@@ -43,6 +44,7 @@ public class PaymentService {
         require(key != null && key.matches(KEY), "idempotencyKey must be 1-80 letters, digits or dashes");
         require(merchant != null && merchant.matches(NAME), "merchant is not a valid name");
         require(item != null && item.matches(ITEM), "item is not a valid name");
+        require(amount > 0 && amount <= MAX_MONEY_PAISE, "amountPaise is outside the allowed range");
 
         // 1. Is the permission genuine?
         Optional<Permission> read = signer.readToken(token);
@@ -92,7 +94,9 @@ public class PaymentService {
     @Transactional
     public Granted grant(String accountId, long maxPerPayment, long maxTotal, long askAbove,
                          long validSeconds, List<String> merchants, String item) {
-        require(maxPerPayment > 0 && maxTotal > 0 && askAbove >= 0, "Limits must be positive");
+        require(maxPerPayment > 0 && maxPerPayment <= MAX_MONEY_PAISE
+                && maxTotal > 0 && maxTotal <= MAX_MONEY_PAISE
+                && askAbove >= 0 && askAbove <= MAX_MONEY_PAISE, "Limits are outside the allowed range");
         require(validSeconds > 0 && validSeconds <= 30L * 24 * 3600, "Permission can last at most 30 days");
         require(merchants != null && !merchants.isEmpty(), "Choose at least one merchant");
         require(item != null && item.matches(ITEM), "Item must be 1-80 small letters, digits or dashes");
