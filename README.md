@@ -147,7 +147,7 @@ $env:SIGNING_SECRET="replace-with-a-long-random-secret"
 docker compose --profile production up --build
 ```
 
-The application readiness probe is `GET /health` and returns `UP` only when the service can query PostgreSQL. This profile is production-shaped for the portfolio demo; HTTPS termination, external secret management, backups, and distributed rate limiting still belong at the deployment boundary.
+The application readiness probe is `GET /health` and returns `UP` only when the service can query PostgreSQL. This profile is production-shaped for the portfolio demo; HTTPS termination, external secret management, and backups still belong at the deployment boundary.
 
 Production observability exposes Actuator metrics and Prometheus output under `/actuator/metrics` and `/actuator/prometheus`. Every HTTP response includes `X-Request-ID`; the server emits one JSON `http_request` log event with method, path, status, duration, and request ID. Keep Actuator behind the deployment network or an authenticated monitoring boundary.
 
@@ -190,7 +190,7 @@ This is a demo, not a production banking system. It intentionally does not provi
 
 - Production key storage, rotation, or hardware-backed signing.
 - HTTPS termination, rate limiting, fraud scoring, or operational alerting.
-- A distributed rate limiter. The current limiter is process-local for the demo; production should use a shared store such as Redis.
+- A Redis-backed limiter for very high throughput. The demo limiter now uses an atomic PostgreSQL bucket shared by app instances; Redis is the next scaling option if rate-limit traffic outgrows the database.
 - A full signed cart with SKU, quantity, tax, shipping, and price. The demo signs one item name; a production design should sign a canonical cart.
 - Protection against an operator with unrestricted database access rebuilding the entire audit history.
 
