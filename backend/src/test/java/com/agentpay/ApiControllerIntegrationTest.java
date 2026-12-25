@@ -55,6 +55,21 @@ class ApiControllerIntegrationTest {
         assertThat(response.headers().firstValue("X-Request-ID")).hasValue("interview-trace-42");
     }
 
+    @Test
+    void bearerMutationWithoutCsrfTokenIsRejected() throws Exception {
+        String username = "csrf-" + UUID.randomUUID().toString().substring(0, 8);
+        request("POST", "/api/auth/register", null,
+                "{\"username\":\"" + username + "\",\"password\":\"correct-horse-battery\"}");
+        HttpResponse<String> loginResponse = request("POST", "/api/auth/login", null,
+                "{\"username\":\"" + username + "\",\"password\":\"correct-horse-battery\"}");
+        String token = loginResponse.body().replaceAll(".*\\\"token\\\":\\\"([^\\\"]+)\\\".*", "$1");
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/accounts"))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"id\":\"csrf-account\",\"openingBalancePaise\":1000}"))
+                .build();
+        assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+    }
+
     private HttpResponse<String> request(String method, String path, String token, String body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json");

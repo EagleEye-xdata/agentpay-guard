@@ -41,6 +41,7 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new RateLimitCheck(rateLimiter)).addPathPatterns("/api/**");
+        registry.addInterceptor(new CsrfCheck()).addPathPatterns("/api/**");
         registry.addInterceptor(new KeyCheck(agentKey)).addPathPatterns("/api/agent/**");
         registry.addInterceptor(new UserAccessCheck(userKey, auth, demoMode)).addPathPatterns("/api/**")
                 .excludePathPatterns("/api/agent/**", "/api/auth/**");
