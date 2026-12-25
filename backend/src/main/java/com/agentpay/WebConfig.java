@@ -15,23 +15,27 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebConfig implements WebMvcConfigurer {
     private final String userKey;
     private final String agentKey;
+    private final RateLimiter rateLimiter;
 
     public WebConfig(@Value("${agentpay.user-key}") String userKey,
                      @Value("${agentpay.agent-key}") String agentKey,
                      @Value("${agentpay.user-key-hash}") String userKeyHash,
                      @Value("${agentpay.agent-key-hash}") String agentKeyHash,
                      @Value("${agentpay.signing-secret}") String secret,
-                     @Value("${agentpay.demo-mode}") boolean demoMode) {
+                     @Value("${agentpay.demo-mode}") boolean demoMode,
+                     RateLimiter rateLimiter) {
         if (!demoMode && (userKeyHash.isBlank() || agentKeyHash.isBlank() || secret.isBlank()
                 || secret.startsWith("demo-") || !isSha256(userKeyHash) || !isSha256(agentKeyHash))) {
             throw new IllegalStateException("Set USER_KEY_HASH, AGENT_KEY_HASH and non-demo SIGNING_SECRET when DEMO_MODE=false");
         }
         this.userKey = demoMode ? ApiKeyHash.sha256(userKey) : userKeyHash.toLowerCase();
         this.agentKey = demoMode ? ApiKeyHash.sha256(agentKey) : agentKeyHash.toLowerCase();
+        this.rateLimiter = rateLimiter;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(new RateLimitCheck(rateLimiter)).addPathPatterns("/api/**");
         registry.addInterceptor(new KeyCheck(agentKey)).addPathPatterns("/api/agent/**");
         registry.addInterceptor(new KeyCheck(userKey)).addPathPatterns("/api/**").excludePathPatterns("/api/agent/**");
     }
@@ -44,6 +48,17 @@ public class WebConfig implements WebMvcConfigurer {
                     ApiKeyHash.sha256(given).getBytes(StandardCharsets.UTF_8), expectedHash.getBytes(StandardCharsets.UTF_8));
             if (!ok) response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return ok;
+        }
+    }
+
+    record RateLimitCheck(RateLimiter limiter) implements HandlerInterceptor {
+        @Override
+        public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+            String key = request.getHeader("X-Api-Key");
+            if (key == null || limiter.allow(ApiKeyHash.sha256(key))) return true;
+            response.setStatus(429);
+            response.setHeader("Retry-After", "60");
+            return false;
         }
     }
 

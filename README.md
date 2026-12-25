@@ -13,6 +13,7 @@ The core problem is an agent being manipulated by a web page or untrusted conten
 The system demonstrates:
 
 - HMAC-signed permissions that bind merchant, limits, expiry, and item.
+- Per-key API rate limiting with a clear `429` response when the limit is exceeded.
 - Idempotency keys so retries cannot charge twice.
 - PostgreSQL row locks for concurrent budget and balance checks.
 - Atomic double-entry ledger transfers.
@@ -165,6 +166,7 @@ This is a demo, not a production banking system. It intentionally does not provi
 - Real identity, account ownership, or user sessions.
 - Production key storage, rotation, or hardware-backed signing.
 - HTTPS termination, rate limiting, fraud scoring, or operational alerting.
+- A distributed rate limiter. The current limiter is process-local for the demo; production should use a shared store such as Redis.
 - A full signed cart with SKU, quantity, tax, shipping, and price. The demo signs one item name; a production design should sign a canonical cart.
 - Protection against an operator with unrestricted database access rebuilding the entire audit history.
 
