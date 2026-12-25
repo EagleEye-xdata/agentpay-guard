@@ -150,6 +150,8 @@ docker compose --profile production up --build
 The application readiness probe is `GET /health` and returns `UP` only when the service can query PostgreSQL. This profile is production-shaped for the portfolio demo; HTTPS termination, external secret management, backups, and distributed rate limiting still belong at the deployment boundary.
 
 Production observability exposes Actuator metrics and Prometheus output under `/actuator/metrics` and `/actuator/prometheus`. Every HTTP response includes `X-Request-ID`; the server emits one JSON `http_request` log event with method, path, status, duration, and request ID. Keep Actuator behind the deployment network or an authenticated monitoring boundary.
+
+Browser user mutations use a double-submit CSRF token from `GET /csrf`: the React client sends the returned `csrf_token` cookie value again as `X-CSRF-Token`. Bearer-session mutations fail closed with `403` when the pair is missing or mismatched. Agent API-key requests are header-authenticated and do not use browser cookies.
 | `POST` | `/api/agent/payments` | Request a guarded payment |
 | `POST` | `/api/agent/unguarded-payments` | Demo-only unsafe comparison |
 | `GET` | `/api/payments` | List recent payment decisions |

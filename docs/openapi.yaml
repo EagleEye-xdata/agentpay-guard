@@ -8,6 +8,12 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /csrf:
+    get:
+      security: []
+      summary: Issue a browser CSRF token cookie
+      responses:
+        '200': { description: Token issued }
   /api/auth/register:
     post:
       security: []
