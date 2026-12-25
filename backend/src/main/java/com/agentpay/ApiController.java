@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -72,36 +73,47 @@ public class ApiController {
 
     @PostMapping("/accounts")
     @ResponseStatus(HttpStatus.CREATED)
-    void openAccount(@RequestBody OpenRequest r) {
-        payments.openAccount(r.id(), r.openingBalancePaise());
+    void openAccount(@RequestBody OpenRequest r,
+                     @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        payments.openAccount(r.id(), r.openingBalancePaise(), userId);
     }
 
     @GetMapping("/accounts")
-    List<Ledger.Account> accounts() {
-        return db.sql("SELECT id, kind, balance_paise FROM accounts ORDER BY id").query(Ledger.Account.class).list();
+    List<Ledger.Account> accounts(@RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        if (userId == null) return db.sql("SELECT id, kind, balance_paise FROM accounts ORDER BY id")
+                .query(Ledger.Account.class).list();
+        return db.sql("SELECT id, kind, balance_paise FROM accounts WHERE owner_id = ? ORDER BY id")
+                .param(userId).query(Ledger.Account.class).list();
     }
 
     @PostMapping("/permissions")
     @ResponseStatus(HttpStatus.CREATED)
-    PaymentService.Granted grant(@RequestBody GrantRequest r) {
+    PaymentService.Granted grant(@RequestBody GrantRequest r,
+                                 @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
         return payments.grant(r.accountId(), r.maxPerPaymentPaise(), r.maxTotalPaise(), r.askAbovePaise(),
-                r.validSeconds(), r.merchants(), r.item());
+                r.validSeconds(), r.merchants(), r.item(), userId);
     }
 
     @PostMapping("/permissions/{id}/revoke")
-    void revoke(@PathVariable UUID id) {
-        payments.revoke(id);
+    void revoke(@PathVariable UUID id,
+                @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        payments.revoke(id, userId);
     }
 
     @GetMapping("/payments")
-    List<PaymentService.Payment> list() {
-        return db.sql("SELECT * FROM payments ORDER BY created_at DESC LIMIT 50")
+    List<PaymentService.Payment> list(@RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        if (userId == null) return db.sql("SELECT * FROM payments ORDER BY created_at DESC LIMIT 50")
                 .query(PaymentService.Payment.class).list();
+        return db.sql("""
+                SELECT p.* FROM payments p JOIN accounts a ON a.id = p.account_id
+                WHERE a.owner_id = ? ORDER BY p.created_at DESC LIMIT 50
+                """).param(userId).query(PaymentService.Payment.class).list();
     }
 
     @PostMapping("/payments/{id}/decision")
-    PaymentService.Payment decide(@PathVariable UUID id, @RequestBody DecisionRequest r) {
-        return payments.decide(id, r.permissionToken(), r.approve());
+    PaymentService.Payment decide(@PathVariable UUID id, @RequestBody DecisionRequest r,
+                                  @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        return payments.decide(id, r.permissionToken(), r.approve(), userId);
     }
 
     @GetMapping("/audit")

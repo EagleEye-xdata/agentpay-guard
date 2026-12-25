@@ -94,6 +94,12 @@ public class PaymentService {
     @Transactional
     public Granted grant(String accountId, long maxPerPayment, long maxTotal, long askAbove,
                          long validSeconds, List<String> merchants, String item) {
+        return grant(accountId, maxPerPayment, maxTotal, askAbove, validSeconds, merchants, item, null);
+    }
+
+    @Transactional
+    public Granted grant(String accountId, long maxPerPayment, long maxTotal, long askAbove,
+                         long validSeconds, List<String> merchants, String item, String ownerId) {
         require(maxPerPayment > 0 && maxPerPayment <= MAX_MONEY_PAISE
                 && maxTotal > 0 && maxTotal <= MAX_MONEY_PAISE
                 && askAbove >= 0 && askAbove <= MAX_MONEY_PAISE, "Limits are outside the allowed range");
@@ -101,6 +107,7 @@ public class PaymentService {
         require(merchants != null && !merchants.isEmpty(), "Choose at least one merchant");
         require(item != null && item.matches(ITEM), "Item must be 1-80 small letters, digits or dashes");
         require(kindOf(accountId).equals("USER"), "Unknown user account");
+        requireOwnedAccount(accountId, ownerId);
         for (String m : merchants) require(kindOf(m).equals("MERCHANT"), "Unknown merchant: " + m);
 
         Permission p = new Permission(UUID.randomUUID(), accountId, maxPerPayment, maxTotal, askAbove,
@@ -113,6 +120,12 @@ public class PaymentService {
 
     @Transactional
     public void revoke(UUID permissionId) {
+        revoke(permissionId, null);
+    }
+
+    @Transactional
+    public void revoke(UUID permissionId, String ownerId) {
+        requireOwnedPermission(permissionId, ownerId);
         lock(permissionId);
         db.sql("UPDATE permissions SET revoked = TRUE WHERE id = ?").param(permissionId).update();
         audit.add("PERMISSION_REVOKED", "id=" + permissionId);
@@ -121,8 +134,14 @@ public class PaymentService {
     /** The user says yes or no to a PENDING payment. A yes still has to obey every limit. */
     @Transactional
     public Payment decide(UUID paymentId, String token, boolean approve) {
+        return decide(paymentId, token, approve, null);
+    }
+
+    @Transactional
+    public Payment decide(UUID paymentId, String token, boolean approve, String ownerId) {
         Permission p = signer.readToken(token == null ? "" : token)
                 .orElseThrow(() -> new IllegalArgumentException("Permission is fake or was edited"));
+        requireOwnedPermission(p.id(), ownerId);
         State state = lock(p.id());
         Payment pay = db.sql("SELECT * FROM payments WHERE id = ? AND permission_id = ?")
                 .params(paymentId, p.id()).query(Payment.class).optional()
@@ -150,9 +169,15 @@ public class PaymentService {
 
     @Transactional
     public void openAccount(String id, long openingBalance) {
+        openAccount(id, openingBalance, null);
+    }
+
+    @Transactional
+    public void openAccount(String id, long openingBalance, String ownerId) {
         require(id != null && id.matches(NAME), "Account id must be 1-40 small letters, digits or dashes");
         require(openingBalance > 0 && openingBalance <= 100_000_000_00L, "Opening balance is out of range");
-        int added = db.sql("INSERT INTO accounts (id, kind) VALUES (?, 'USER') ON CONFLICT DO NOTHING").param(id).update();
+        int added = db.sql("INSERT INTO accounts (id, kind, owner_id) VALUES (?, 'USER', ?) ON CONFLICT DO NOTHING")
+                .params(id, ownerId).update();
         require(added == 1, "Account already exists");
         ledger.transfer(UUID.randomUUID(), "bank", id, openingBalance);
         audit.add("ACCOUNT_OPENED", "id=" + id + " openingBalance=" + openingBalance);
@@ -187,6 +212,23 @@ public class PaymentService {
 
     private String kindOf(String accountId) {
         return db.sql("SELECT kind FROM accounts WHERE id = ?").param(accountId).query(String.class).optional().orElse("");
+    }
+
+    private void requireOwnedAccount(String accountId, String ownerId) {
+        if (ownerId == null) return;
+        boolean owned = db.sql("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = ? AND owner_id = ?)")
+                .params(accountId, ownerId).query(Boolean.class).single();
+        require(owned, "Account is not owned by the current user");
+    }
+
+    private void requireOwnedPermission(UUID permissionId, String ownerId) {
+        if (ownerId == null) return;
+        boolean owned = db.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM permissions p JOIN accounts a ON a.id = p.account_id
+                    WHERE p.id = ? AND a.owner_id = ?
+                )""").params(permissionId, ownerId).query(Boolean.class).single();
+        require(owned, "Permission is not owned by the current user");
     }
 
     private Payment save(UUID permissionId, String key, String account, String merchant, String item, long amount,
