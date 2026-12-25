@@ -149,6 +149,8 @@ docker compose --profile production up --build
 
 The application readiness probe is `GET /health` and returns `UP` only when the service can query PostgreSQL. This profile is production-shaped for the portfolio demo; HTTPS termination, external secret management, and backups still belong at the deployment boundary.
 
+See [`docs/production-readiness.md`](docs/production-readiness.md) for the launch decision, evidence checklist, HTTPS contract, and external audit-anchor requirement.
+
 Production observability exposes Actuator metrics and Prometheus output under `/actuator/metrics` and `/actuator/prometheus`. Every HTTP response includes `X-Request-ID`; the server emits one JSON `http_request` log event with method, path, status, duration, and request ID. Keep Actuator behind the deployment network or an authenticated monitoring boundary.
 
 Browser user mutations use a double-submit CSRF token from `GET /csrf`: the React client sends the returned `csrf_token` cookie value again as `X-CSRF-Token`. Bearer-session mutations fail closed with `403` when the pair is missing or mismatched. Agent API-key requests are header-authenticated and do not use browser cookies.
@@ -192,7 +194,7 @@ This is a demo, not a production banking system. It intentionally does not provi
 - HTTPS termination, rate limiting, fraud scoring, or operational alerting.
 - A Redis-backed limiter for very high throughput. The demo limiter now uses an atomic PostgreSQL bucket shared by app instances; Redis is the next scaling option if rate-limit traffic outgrows the database.
 - A full signed cart with SKU, quantity, tax, shipping, and price. The demo signs one item name; a production design should sign a canonical cart.
-- Protection against an operator with unrestricted database access rebuilding the entire audit history.
+- Protection against an operator with unrestricted database access rebuilding the entire audit history; production must anchor audit heads in an independent append-only system.
 
 For a non-demo deployment, set `DEMO_MODE=false`, `USER_KEY_HASH`, `AGENT_KEY_HASH`, and `SIGNING_SECRET` through a secret manager or environment configuration. Generate the key hashes with:
 
