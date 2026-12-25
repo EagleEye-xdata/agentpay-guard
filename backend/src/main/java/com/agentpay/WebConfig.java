@@ -16,6 +16,8 @@ public class WebConfig implements WebMvcConfigurer {
     private final String userKey;
     private final String agentKey;
     private final RateLimiter rateLimiter;
+    private final AuthService auth;
+    private final boolean demoMode;
 
     public WebConfig(@Value("${agentpay.user-key}") String userKey,
                      @Value("${agentpay.agent-key}") String agentKey,
@@ -23,7 +25,8 @@ public class WebConfig implements WebMvcConfigurer {
                      @Value("${agentpay.agent-key-hash}") String agentKeyHash,
                      @Value("${agentpay.signing-secret}") String secret,
                      @Value("${agentpay.demo-mode}") boolean demoMode,
-                     RateLimiter rateLimiter) {
+                     RateLimiter rateLimiter,
+                     AuthService auth) {
         if (!demoMode && (userKeyHash.isBlank() || agentKeyHash.isBlank() || secret.isBlank()
                 || secret.startsWith("demo-") || !isSha256(userKeyHash) || !isSha256(agentKeyHash))) {
             throw new IllegalStateException("Set USER_KEY_HASH, AGENT_KEY_HASH and non-demo SIGNING_SECRET when DEMO_MODE=false");
@@ -31,13 +34,16 @@ public class WebConfig implements WebMvcConfigurer {
         this.userKey = demoMode ? ApiKeyHash.sha256(userKey) : userKeyHash.toLowerCase();
         this.agentKey = demoMode ? ApiKeyHash.sha256(agentKey) : agentKeyHash.toLowerCase();
         this.rateLimiter = rateLimiter;
+        this.auth = auth;
+        this.demoMode = demoMode;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new RateLimitCheck(rateLimiter)).addPathPatterns("/api/**");
         registry.addInterceptor(new KeyCheck(agentKey)).addPathPatterns("/api/agent/**");
-        registry.addInterceptor(new KeyCheck(userKey)).addPathPatterns("/api/**").excludePathPatterns("/api/agent/**");
+        registry.addInterceptor(new UserAccessCheck(userKey, auth, demoMode)).addPathPatterns("/api/**")
+                .excludePathPatterns("/api/agent/**", "/api/auth/**");
     }
 
     record KeyCheck(String expectedHash) implements HandlerInterceptor {
@@ -62,7 +68,30 @@ public class WebConfig implements WebMvcConfigurer {
         }
     }
 
+    record UserAccessCheck(String demoKeyHash, AuthService auth, boolean demoMode) implements HandlerInterceptor {
+        @Override
+        public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+            String authorization = request.getHeader("Authorization");
+            if (authorization != null && authorization.startsWith("Bearer ")) {
+                String token = authorization.substring("Bearer ".length());
+                var userId = auth.userId(token);
+                if (userId.isPresent()) {
+                    request.setAttribute("agentpay.userId", userId.get());
+                    return true;
+                }
+            }
+            if (demoMode) {
+                String given = request.getHeader("X-Api-Key");
+                if (given != null && MessageDigest.isEqual(ApiKeyHash.sha256(given).getBytes(StandardCharsets.UTF_8),
+                        demoKeyHash.getBytes(StandardCharsets.UTF_8))) return true;
+            }
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            return false;
+        }
+    }
+
     private static boolean isSha256(String value) {
         return value.matches("[0-9a-fA-F]{64}");
     }
+
 }

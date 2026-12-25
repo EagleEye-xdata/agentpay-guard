@@ -1,13 +1,31 @@
 -- All money is stored in paise (Rs 1 = 100 paise) as whole numbers.
 -- Never use float/double for money: 0.1 + 0.2 is not exactly 0.3.
 
+CREATE TABLE IF NOT EXISTS users (
+    id            TEXT PRIMARY KEY,
+    username      TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    active        BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users (id),
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked    BOOLEAN NOT NULL DEFAULT FALSE
+);
+
 CREATE TABLE IF NOT EXISTS accounts (
     id            TEXT PRIMARY KEY,
     kind          TEXT   NOT NULL CHECK (kind IN ('USER', 'MERCHANT', 'BANK')),
+    owner_id      TEXT REFERENCES users (id),
     balance_paise BIGINT NOT NULL DEFAULT 0,
     -- Last line of defence: only the bank account may go below zero.
     CHECK (kind = 'BANK' OR balance_paise >= 0)
 );
+
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_id TEXT REFERENCES users (id);
 
 CREATE TABLE IF NOT EXISTS permissions (
     id          UUID PRIMARY KEY,

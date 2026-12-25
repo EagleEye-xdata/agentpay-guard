@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -25,14 +26,33 @@ public class ApiController {
     private final AuditLog audit;
     private final JdbcClient db;
     private final boolean demoMode;
+    private final AuthService auth;
 
     public ApiController(PaymentService payments, Ledger ledger, AuditLog audit, JdbcClient db,
-                         @Value("${agentpay.demo-mode}") boolean demoMode) {
+                         @Value("${agentpay.demo-mode}") boolean demoMode, AuthService auth) {
         this.payments = payments;
         this.ledger = ledger;
         this.audit = audit;
         this.db = db;
         this.demoMode = demoMode;
+        this.auth = auth;
+    }
+
+    @PostMapping("/auth/register")
+    @ResponseStatus(HttpStatus.CREATED)
+    void register(@RequestBody AuthRequest r) {
+        if (!demoMode) throw new NoSuchElementException("Registration is managed by the identity provider");
+        auth.register(r.username(), r.password());
+    }
+
+    @PostMapping("/auth/login")
+    Map<String, String> login(@RequestBody AuthRequest r) {
+        return Map.of("token", auth.login(r.username(), r.password()));
+    }
+
+    @PostMapping("/auth/logout")
+    void logout(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        auth.logout(bearerToken(authorization));
     }
 
     // ----- Agent -----
@@ -122,5 +142,13 @@ public class ApiController {
     }
 
     record DecisionRequest(String permissionToken, boolean approve) {
+    }
+
+    record AuthRequest(String username, String password) {
+    }
+
+    private static String bearerToken(String authorization) {
+        return authorization != null && authorization.startsWith("Bearer ")
+                ? authorization.substring("Bearer ".length()) : null;
     }
 }
