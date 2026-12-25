@@ -132,6 +132,20 @@ The complete OpenAPI 3 contract is checked in at [`docs/openapi.yaml`](docs/open
 ## Continuous integration
 
 GitHub Actions runs the real PostgreSQL-backed Maven test suite and the production Vite build on every push and pull request. Run the same checks locally with `cd backend; .\mvnw.cmd test` and `cd frontend; npm ci; npm run build`.
+
+## Production-like Docker run
+
+The repository includes a non-demo Docker profile with a PostgreSQL dependency, non-root application user, startup ordering, and HTTP health checks. Provide real secret values before starting it:
+
+```powershell
+$env:DB_PASSWORD="replace-with-a-database-password"
+$env:USER_KEY_HASH="64-hex-sha256-of-user-key"
+$env:AGENT_KEY_HASH="64-hex-sha256-of-agent-key"
+$env:SIGNING_SECRET="replace-with-a-long-random-secret"
+docker compose --profile production up --build
+```
+
+The application readiness probe is `GET /health` and returns `UP` only when the service can query PostgreSQL. This profile is production-shaped for the portfolio demo; HTTPS termination, external secret management, backups, and distributed rate limiting still belong at the deployment boundary.
 | `POST` | `/api/agent/payments` | Request a guarded payment |
 | `POST` | `/api/agent/unguarded-payments` | Demo-only unsafe comparison |
 | `GET` | `/api/payments` | List recent payment decisions |
