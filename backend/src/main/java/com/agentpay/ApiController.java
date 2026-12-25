@@ -94,7 +94,9 @@ public class ApiController {
         return payments.grant(r.accountId(), r.maxPerPaymentPaise(), r.maxTotalPaise(), r.askAbovePaise(),
                 r.validSeconds(), r.merchants(), r.item(),
                 r.scopes() == null ? List.of("payments") : r.scopes(),
-                r.category() == null ? "general" : r.category(), r.currency() == null ? "INR" : r.currency(), userId);
+                r.category() == null ? "general" : r.category(), r.currency() == null ? "INR" : r.currency(),
+                r.dailyLimitPaise() == null ? r.maxTotalPaise() : r.dailyLimitPaise(),
+                r.monthlyLimitPaise() == null ? r.maxTotalPaise() : r.monthlyLimitPaise(), userId);
     }
 
     @PostMapping("/permissions/{id}/revoke")
@@ -165,7 +167,8 @@ public class ApiController {
     }
 
     record GrantRequest(String accountId, long maxPerPaymentPaise, long maxTotalPaise, long askAbovePaise,
-                        long validSeconds, List<String> merchants, String item, List<String> scopes, String category, String currency) {
+                        long validSeconds, List<String> merchants, String item, List<String> scopes, String category,
+                        String currency, Long dailyLimitPaise, Long monthlyLimitPaise) {
     }
 
     record DecisionRequest(String permissionToken, boolean approve) {

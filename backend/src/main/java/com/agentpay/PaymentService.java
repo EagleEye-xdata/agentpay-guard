@@ -80,7 +80,9 @@ public class PaymentService {
         }
 
         // 4. Check the rules.
-        List<String> broken = rules.brokenRules(p, state.spentPaise(), state.revoked(), merchant, item, category, currency, amount, Instant.now());
+        Usage usage = usage(p.id());
+        List<String> broken = rules.brokenRules(p, state.spentPaise(), usage.dailySpent(), usage.monthlySpent(),
+                state.revoked(), merchant, item, category, currency, amount, Instant.now());
         if (!broken.isEmpty()) {
             return save(p.id(), key, p.accountId(), merchant, item, category, currency, amount, "BLOCKED", String.join("; ", broken));
         }
@@ -129,9 +131,20 @@ public class PaymentService {
     public Granted grant(String accountId, long maxPerPayment, long maxTotal, long askAbove,
                          long validSeconds, List<String> merchants, String item,
                          List<String> scopes, String category, String currency, String ownerId) {
+        return grant(accountId, maxPerPayment, maxTotal, askAbove, validSeconds, merchants, item,
+                scopes, category, currency, maxTotal, maxTotal, ownerId);
+    }
+
+    @Transactional
+    public Granted grant(String accountId, long maxPerPayment, long maxTotal, long askAbove,
+                         long validSeconds, List<String> merchants, String item,
+                         List<String> scopes, String category, String currency,
+                         long dailyLimit, long monthlyLimit, String ownerId) {
         require(maxPerPayment > 0 && maxPerPayment <= MAX_MONEY_PAISE
                 && maxTotal > 0 && maxTotal <= MAX_MONEY_PAISE
                 && askAbove >= 0 && askAbove <= MAX_MONEY_PAISE, "Limits are outside the allowed range");
+        require(dailyLimit > 0 && dailyLimit <= maxTotal && monthlyLimit > 0 && monthlyLimit <= maxTotal,
+                "Daily and monthly limits must be within the total budget");
         require(validSeconds > 0 && validSeconds <= 30L * 24 * 3600, "Permission can last at most 30 days");
         require(merchants != null && !merchants.isEmpty(), "Choose at least one merchant");
         require(item != null && item.matches(ITEM), "Item must be 1-80 small letters, digits or dashes");
@@ -146,7 +159,8 @@ public class PaymentService {
         for (String m : merchants) require(currencyOf(m).equals(currency), "Merchant currency does not match permission currency: " + m);
 
         Permission p = new Permission(UUID.randomUUID(), accountId, maxPerPayment, maxTotal, askAbove,
-                Instant.now().plusSeconds(validSeconds), List.copyOf(merchants), item, List.copyOf(scopes), category, currency);
+                Instant.now().plusSeconds(validSeconds), List.copyOf(merchants), item, List.copyOf(scopes), category,
+                currency, dailyLimit, monthlyLimit);
         db.sql("INSERT INTO permissions (id, account_id) VALUES (?, ?)").params(p.id(), accountId).update();
         audit.add("PERMISSION_CREATED", "id=" + p.id() + " account=" + accountId + " merchants=" + merchants
                 + " maxPerPayment=" + maxPerPayment + " maxTotal=" + maxTotal);
@@ -186,8 +200,9 @@ public class PaymentService {
         String status = "BLOCKED";
         String reason = "Rejected by the user";
         if (approve) {
-            List<String> broken = rules.brokenRules(p, state.spentPaise(), state.revoked(),
-                pay.merchant(), pay.item(), pay.category(), pay.amountPaise(), Instant.now());
+            Usage usage = usage(p.id());
+            List<String> broken = rules.brokenRules(p, state.spentPaise(), usage.dailySpent(), usage.monthlySpent(),
+                state.revoked(), pay.merchant(), pay.item(), pay.category(), pay.currency(), pay.amountPaise(), Instant.now());
             if (!broken.isEmpty()) {
                 reason = String.join("; ", broken);
             } else if (!moveMoney(paymentId, p, pay.merchant(), pay.amountPaise())) {
@@ -309,6 +324,20 @@ public class PaymentService {
                 .orElseThrow(() -> new NoSuchElementException("Payment not found"));
     }
 
+    private Usage usage(UUID permissionId) {
+        long daily = db.sql("""
+                SELECT COALESCE(SUM(amount_paise), 0) FROM payments
+                WHERE permission_id = ? AND status IN ('APPROVED', 'PENDING')
+                  AND created_at >= date_trunc('day', clock_timestamp())
+                """).param(permissionId).query(Long.class).single();
+        long monthly = db.sql("""
+                SELECT COALESCE(SUM(amount_paise), 0) FROM payments
+                WHERE permission_id = ? AND status IN ('APPROVED', 'PENDING')
+                  AND created_at >= date_trunc('month', clock_timestamp())
+                """).param(permissionId).query(Long.class).single();
+        return new Usage(daily, monthly);
+    }
+
     private Payment save(UUID permissionId, String key, String account, String merchant, String item, String category, String currency, long amount,
                          String status, String reason) {
         return save(UUID.randomUUID(), permissionId, key, account, merchant, item, category, currency, amount, status, reason, true);
@@ -330,6 +359,9 @@ public class PaymentService {
     }
 
     record State(long spentPaise, boolean revoked) {
+    }
+
+    record Usage(long dailySpent, long monthlySpent) {
     }
 
     public record Granted(UUID permissionId, String permissionToken) {

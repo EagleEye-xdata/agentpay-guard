@@ -23,6 +23,12 @@ public class RuleEngine {
     public List<String> brokenRules(Permission p, long alreadySpent, boolean revoked,
                                     String merchant, String item, String category, String currency,
                                     long amount, Instant now) {
+        return brokenRules(p, alreadySpent, 0, 0, revoked, merchant, item, category, currency, amount, now);
+    }
+
+    public List<String> brokenRules(Permission p, long alreadySpent, long dailySpent, long monthlySpent,
+                                    boolean revoked, String merchant, String item, String category, String currency,
+                                    long amount, Instant now) {
         List<String> broken = new ArrayList<>();
         if (amount <= 0) broken.add("Amount must be more than zero");
         if (!p.scopes().contains("payments")) broken.add("Permission does not include the payments scope");
@@ -35,6 +41,10 @@ public class RuleEngine {
         if (amount > p.maxPerPayment()) broken.add("Amount is over the per-payment limit");
         // Written as a subtraction because "alreadySpent + amount" could overflow a long.
         if (amount > p.maxTotal() - alreadySpent) broken.add("Total budget would be exceeded");
+        if (p.dailyLimit() < p.maxTotal() && amount > p.dailyLimit() - dailySpent)
+            broken.add("Daily spending limit would be exceeded");
+        if (p.monthlyLimit() < p.maxTotal() && amount > p.monthlyLimit() - monthlySpent)
+            broken.add("Monthly spending limit would be exceeded");
         return broken;
     }
 
