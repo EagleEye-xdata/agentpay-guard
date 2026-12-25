@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS payments (
     account_id      TEXT,
     merchant        TEXT   NOT NULL,
     item            TEXT   NOT NULL DEFAULT 'general',
+    category        TEXT   NOT NULL DEFAULT 'general',
     amount_paise    BIGINT NOT NULL,
     status          TEXT   NOT NULL CHECK (status IN ('APPROVED', 'BLOCKED', 'PENDING')),
     reason          TEXT   NOT NULL,
@@ -49,6 +50,8 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     UNIQUE (permission_id, idempotency_key)
 );
+
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'general';
 
 -- Double-entry ledger: every transfer adds one minus row and one plus row.
 CREATE TABLE IF NOT EXISTS ledger_entries (

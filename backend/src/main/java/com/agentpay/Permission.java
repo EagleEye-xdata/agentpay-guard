@@ -13,5 +13,13 @@ public record Permission(
         long askAbove,          // above this amount, the user must confirm
         Instant expiresAt,
         List<String> merchants,
-        String item) {
+        String item,
+        List<String> scopes,
+        String category) {
+
+    public Permission(UUID id, String accountId, long maxPerPayment, long maxTotal, long askAbove,
+                      Instant expiresAt, List<String> merchants, String item) {
+        this(id, accountId, maxPerPayment, maxTotal, askAbove, expiresAt, merchants, item,
+                List.of("payments"), "general");
+    }
 }

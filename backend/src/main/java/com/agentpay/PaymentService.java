@@ -40,16 +40,22 @@ public class PaymentService {
 
     @Transactional
     public Payment pay(String token, String key, String merchant, String item, long amount) {
+        return pay(token, key, merchant, item, "general", amount);
+    }
+
+    @Transactional
+    public Payment pay(String token, String key, String merchant, String item, String category, long amount) {
         require(token != null, "permissionToken is required");
         require(key != null && key.matches(KEY), "idempotencyKey must be 1-80 letters, digits or dashes");
         require(merchant != null && merchant.matches(NAME), "merchant is not a valid name");
         require(item != null && item.matches(ITEM), "item is not a valid name");
+        require(category != null && category.matches(ITEM), "category is not a valid name");
         require(amount > 0 && amount <= MAX_MONEY_PAISE, "amountPaise is outside the allowed range");
 
         // 1. Is the permission genuine?
         Optional<Permission> read = signer.readToken(token);
         if (read.isEmpty()) {
-            return save(null, null, null, merchant, item, amount, "BLOCKED", "Permission is fake or was edited");
+            return save(null, null, null, merchant, item, category, amount, "BLOCKED", "Permission is fake or was edited");
         }
         Permission p = read.get();
 
@@ -61,26 +67,27 @@ public class PaymentService {
                 .params(p.id(), key).query(Payment.class).optional();
         if (old.isPresent()) {
             boolean same = old.get().merchant().equals(merchant) && old.get().item().equals(item)
+                    && old.get().category().equals(category)
                     && old.get().amountPaise() == amount;
             require(same, "idempotencyKey was already used for a different payment");
             return old.get();
         }
 
         // 4. Check the rules.
-        List<String> broken = rules.brokenRules(p, state.spentPaise(), state.revoked(), merchant, item, amount, Instant.now());
+        List<String> broken = rules.brokenRules(p, state.spentPaise(), state.revoked(), merchant, item, category, amount, Instant.now());
         if (!broken.isEmpty()) {
-            return save(p.id(), key, p.accountId(), merchant, item, amount, "BLOCKED", String.join("; ", broken));
+            return save(p.id(), key, p.accountId(), merchant, item, category, amount, "BLOCKED", String.join("; ", broken));
         }
         if (rules.needsUser(p, amount)) {
-            return save(p.id(), key, p.accountId(), merchant, item, amount, "PENDING", "Large payment: waiting for the user");
+            return save(p.id(), key, p.accountId(), merchant, item, category, amount, "PENDING", "Large payment: waiting for the user");
         }
 
         // 5. Move the money.
         UUID id = UUID.randomUUID();
         if (!moveMoney(id, p, merchant, amount)) {
-            return save(p.id(), key, p.accountId(), merchant, item, amount, "BLOCKED", "Not enough balance");
+            return save(p.id(), key, p.accountId(), merchant, item, category, amount, "BLOCKED", "Not enough balance");
         }
-        return save(id, p.id(), key, p.accountId(), merchant, item, amount, "APPROVED", "All rules passed", true);
+        return save(id, p.id(), key, p.accountId(), merchant, item, category, amount, "APPROVED", "All rules passed", true);
     }
 
     // ---------- Called by the user ----------
@@ -100,18 +107,29 @@ public class PaymentService {
     @Transactional
     public Granted grant(String accountId, long maxPerPayment, long maxTotal, long askAbove,
                          long validSeconds, List<String> merchants, String item, String ownerId) {
+        return grant(accountId, maxPerPayment, maxTotal, askAbove, validSeconds, merchants, item,
+                List.of("payments"), "general", ownerId);
+    }
+
+    @Transactional
+    public Granted grant(String accountId, long maxPerPayment, long maxTotal, long askAbove,
+                         long validSeconds, List<String> merchants, String item,
+                         List<String> scopes, String category, String ownerId) {
         require(maxPerPayment > 0 && maxPerPayment <= MAX_MONEY_PAISE
                 && maxTotal > 0 && maxTotal <= MAX_MONEY_PAISE
                 && askAbove >= 0 && askAbove <= MAX_MONEY_PAISE, "Limits are outside the allowed range");
         require(validSeconds > 0 && validSeconds <= 30L * 24 * 3600, "Permission can last at most 30 days");
         require(merchants != null && !merchants.isEmpty(), "Choose at least one merchant");
         require(item != null && item.matches(ITEM), "Item must be 1-80 small letters, digits or dashes");
+        require(category != null && category.matches(ITEM), "Category must be 1-80 small letters, digits or dashes");
+        require(scopes != null && !scopes.isEmpty() && scopes.stream().allMatch(s -> s != null && s.matches(ITEM)),
+                "Scopes must contain at least one valid scope");
         require(kindOf(accountId).equals("USER"), "Unknown user account");
         requireOwnedAccount(accountId, ownerId);
         for (String m : merchants) require(kindOf(m).equals("MERCHANT"), "Unknown merchant: " + m);
 
         Permission p = new Permission(UUID.randomUUID(), accountId, maxPerPayment, maxTotal, askAbove,
-                Instant.now().plusSeconds(validSeconds), List.copyOf(merchants), item);
+                Instant.now().plusSeconds(validSeconds), List.copyOf(merchants), item, List.copyOf(scopes), category);
         db.sql("INSERT INTO permissions (id, account_id) VALUES (?, ?)").params(p.id(), accountId).update();
         audit.add("PERMISSION_CREATED", "id=" + p.id() + " account=" + accountId + " merchants=" + merchants
                 + " maxPerPayment=" + maxPerPayment + " maxTotal=" + maxTotal);
@@ -152,7 +170,7 @@ public class PaymentService {
         String reason = "Rejected by the user";
         if (approve) {
             List<String> broken = rules.brokenRules(p, state.spentPaise(), state.revoked(),
-                pay.merchant(), pay.item(), pay.amountPaise(), Instant.now());
+                pay.merchant(), pay.item(), pay.category(), pay.amountPaise(), Instant.now());
             if (!broken.isEmpty()) {
                 reason = String.join("; ", broken);
             } else if (!moveMoney(paymentId, p, pay.merchant(), pay.amountPaise())) {
@@ -192,7 +210,7 @@ public class PaymentService {
         require(kindOf(merchant).equals("MERCHANT"), "Unknown merchant");
         UUID id = UUID.randomUUID();
         boolean paid = ledger.transfer(id, accountId, merchant, amount);
-        return save(id, null, null, accountId, merchant, "general", amount, paid ? "APPROVED" : "BLOCKED",
+        return save(id, null, null, accountId, merchant, "general", "general", amount, paid ? "APPROVED" : "BLOCKED",
                 paid ? "NO GUARD: only the balance was checked" : "Not enough balance", false);
     }
 
@@ -231,19 +249,19 @@ public class PaymentService {
         require(owned, "Permission is not owned by the current user");
     }
 
-    private Payment save(UUID permissionId, String key, String account, String merchant, String item, long amount,
+    private Payment save(UUID permissionId, String key, String account, String merchant, String item, String category, long amount,
                          String status, String reason) {
-        return save(UUID.randomUUID(), permissionId, key, account, merchant, item, amount, status, reason, true);
+        return save(UUID.randomUUID(), permissionId, key, account, merchant, item, category, amount, status, reason, true);
     }
 
-    private Payment save(UUID id, UUID permissionId, String key, String account, String merchant, String item, long amount,
+    private Payment save(UUID id, UUID permissionId, String key, String account, String merchant, String item, String category, long amount,
                          String status, String reason, boolean guarded) {
         db.sql("""
-                INSERT INTO payments (id, permission_id, idempotency_key, account_id, merchant, item, amount_paise,
+                INSERT INTO payments (id, permission_id, idempotency_key, account_id, merchant, item, category, amount_paise,
                                       status, reason, guarded)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-                .params(id, permissionId, key, account, merchant, item, amount, status, reason, guarded).update();
-        audit.add("PAYMENT_" + status, "id=" + id + " merchant=" + merchant + " item=" + item + " amount=" + amount + " reason=" + reason);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                .params(id, permissionId, key, account, merchant, item, category, amount, status, reason, guarded).update();
+        audit.add("PAYMENT_" + status, "id=" + id + " merchant=" + merchant + " item=" + item + " category=" + category + " amount=" + amount + " reason=" + reason);
         return db.sql("SELECT * FROM payments WHERE id = ?").param(id).query(Payment.class).single();
     }
 
@@ -257,7 +275,7 @@ public class PaymentService {
     public record Granted(UUID permissionId, String permissionToken) {
     }
 
-        public record Payment(UUID id, UUID permissionId, String accountId, String merchant, String item, long amountPaise,
+        public record Payment(UUID id, UUID permissionId, String accountId, String merchant, String item, String category, long amountPaise,
                           String status, String reason, boolean guarded, Instant createdAt) {
     }
 }

@@ -31,7 +31,8 @@ public class PermissionSigner {
                 p.id().toString(), p.accountId(),
                 Long.toString(p.maxPerPayment()), Long.toString(p.maxTotal()), Long.toString(p.askAbove()),
                 Long.toString(p.expiresAt().getEpochSecond()),
-                String.join(",", p.merchants()), p.item());
+                String.join(",", p.merchants()), p.item(),
+                String.join(",", p.scopes()), p.category());
         byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
         return encode(bytes) + "." + encode(sign(bytes));
     }
@@ -49,7 +50,8 @@ public class PermissionSigner {
             String[] f = new String(data, StandardCharsets.UTF_8).split("\\|", -1);
             return Optional.of(new Permission(UUID.fromString(f[0]), f[1],
                     Long.parseLong(f[2]), Long.parseLong(f[3]), Long.parseLong(f[4]),
-                    Instant.ofEpochSecond(Long.parseLong(f[5])), List.of(f[6].split(",")), f[7]));
+                    Instant.ofEpochSecond(Long.parseLong(f[5])), List.of(f[6].split(",")), f[7],
+                    List.of(f[8].split(",")), f[9]));
         } catch (IllegalArgumentException e) { // not valid Base64
             return Optional.empty();
         }

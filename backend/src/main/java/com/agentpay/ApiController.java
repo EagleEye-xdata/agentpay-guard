@@ -60,7 +60,8 @@ public class ApiController {
 
     @PostMapping("/agent/payments")
     PaymentService.Payment pay(@RequestBody PayRequest r) {
-        return payments.pay(r.permissionToken(), r.idempotencyKey(), r.merchant(), r.item(), r.amountPaise());
+        return payments.pay(r.permissionToken(), r.idempotencyKey(), r.merchant(), r.item(),
+                r.category() == null ? "general" : r.category(), r.amountPaise());
     }
 
     @PostMapping("/agent/unguarded-payments")
@@ -91,7 +92,9 @@ public class ApiController {
     PaymentService.Granted grant(@RequestBody GrantRequest r,
                                  @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
         return payments.grant(r.accountId(), r.maxPerPaymentPaise(), r.maxTotalPaise(), r.askAbovePaise(),
-                r.validSeconds(), r.merchants(), r.item(), userId);
+                r.validSeconds(), r.merchants(), r.item(),
+                r.scopes() == null ? List.of("payments") : r.scopes(),
+                r.category() == null ? "general" : r.category(), userId);
     }
 
     @PostMapping("/permissions/{id}/revoke")
@@ -140,7 +143,7 @@ public class ApiController {
         return Map.of("error", String.valueOf(e.getMessage()));
     }
 
-    record PayRequest(String permissionToken, String idempotencyKey, String merchant, String item, long amountPaise) {
+    record PayRequest(String permissionToken, String idempotencyKey, String merchant, String item, String category, long amountPaise) {
     }
 
     record UnguardedRequest(String accountId, String merchant, long amountPaise) {
@@ -150,7 +153,7 @@ public class ApiController {
     }
 
     record GrantRequest(String accountId, long maxPerPaymentPaise, long maxTotalPaise, long askAbovePaise,
-                        long validSeconds, List<String> merchants, String item) {
+                        long validSeconds, List<String> merchants, String item, List<String> scopes, String category) {
     }
 
     record DecisionRequest(String permissionToken, boolean approve) {
