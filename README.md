@@ -120,7 +120,7 @@ python agent\attacks.py
 
 ## API reference
 
-All API calls use `X-Api-Key` in demo mode. `/api/agent/**` uses the agent key; user endpoints use the user key.
+The complete OpenAPI 3 contract is checked in at [`docs/openapi.yaml`](docs/openapi.yaml). In demo mode, `/api/agent/**` uses the agent API key and user endpoints accept the demo user key. In production, user endpoints require a bearer session; the agent API key remains separate.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -128,6 +128,10 @@ All API calls use `X-Api-Key` in demo mode. `/api/agent/**` uses the agent key; 
 | `GET` | `/api/accounts` | Read account balances |
 | `POST` | `/api/permissions` | Create a signed permission |
 | `POST` | `/api/permissions/{id}/revoke` | Revoke a permission |
+
+## Continuous integration
+
+GitHub Actions runs the real PostgreSQL-backed Maven test suite and the production Vite build on every push and pull request. Run the same checks locally with `cd backend; .\mvnw.cmd test` and `cd frontend; npm ci; npm run build`.
 | `POST` | `/api/agent/payments` | Request a guarded payment |
 | `POST` | `/api/agent/unguarded-payments` | Demo-only unsafe comparison |
 | `GET` | `/api/payments` | List recent payment decisions |
