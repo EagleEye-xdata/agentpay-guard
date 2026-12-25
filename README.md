@@ -79,21 +79,24 @@ sequenceDiagram
 
 Requirements: Java 17+, Python 3.9+, and PowerShell or a Unix shell. Maven and PostgreSQL are not required for the demo.
 
-Start the backend from `backend`:
+Start the backend from `backend` for the local demo:
 
 ```powershell
+$env:DEMO_MODE="true"
 .\mvnw.cmd spring-boot:test-run
 ```
 
 On macOS/Linux:
 
 ```bash
+export DEMO_MODE=true
 ./mvnw spring-boot:test-run
 ```
 
 Open [http://localhost:8080](http://localhost:8080). If port 8080 is already occupied:
 
 ```powershell
+$env:DEMO_MODE="true"
 .\mvnw.cmd spring-boot:test-run "-Dspring-boot.run.arguments=--server.port=8081"
 ```
 

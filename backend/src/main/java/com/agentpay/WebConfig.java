@@ -20,8 +20,9 @@ public class WebConfig implements WebMvcConfigurer {
                      @Value("${agentpay.agent-key}") String agentKey,
                      @Value("${agentpay.signing-secret}") String secret,
                      @Value("${agentpay.demo-mode}") boolean demoMode) {
-        if (!demoMode && (userKey.startsWith("demo-") || agentKey.startsWith("demo-") || secret.startsWith("demo-"))) {
-            throw new IllegalStateException("Set USER_KEY, AGENT_KEY and SIGNING_SECRET when DEMO_MODE=false");
+        if (!demoMode && (userKey.isBlank() || agentKey.isBlank() || secret.isBlank()
+                || userKey.startsWith("demo-") || agentKey.startsWith("demo-") || secret.startsWith("demo-"))) {
+            throw new IllegalStateException("Set non-demo USER_KEY, AGENT_KEY and SIGNING_SECRET when DEMO_MODE=false");
         }
         this.userKey = userKey;
         this.agentKey = agentKey;
