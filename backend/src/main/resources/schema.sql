@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS payments (
     idempotency_key TEXT,
     account_id      TEXT,
     merchant        TEXT   NOT NULL,
+    item            TEXT   NOT NULL DEFAULT 'general',
     amount_paise    BIGINT NOT NULL,
     status          TEXT   NOT NULL CHECK (status IN ('APPROVED', 'BLOCKED', 'PENDING')),
     reason          TEXT   NOT NULL,

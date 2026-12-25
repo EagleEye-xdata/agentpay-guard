@@ -12,5 +12,6 @@ public record Permission(
         long maxTotal,
         long askAbove,          // above this amount, the user must confirm
         Instant expiresAt,
-        List<String> merchants) {
+        List<String> merchants,
+        String item) {
 }

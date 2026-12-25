@@ -42,7 +42,7 @@ Read `PaymentService.pay()` first. It has five steps:
 1. **Is the permission genuine?** (`PermissionSigner`) If the agent edited it, the signature won't match.
 2. **Lock the permission.** Two payments can't check the same budget at the same moment.
 3. **Seen this order before?** Return the old answer and move no money.
-4. **Check the rules.** (`RuleEngine`) Shop, limit, budget, expiry, cancelled. Large payments wait for the user.
+4. **Check the rules.** (`RuleEngine`) Shop, signed item, limit, budget, expiry, cancelled. Large payments wait for the user.
 5. **Move the money.** (`Ledger`) One minus row and one plus row, which always add up to zero.
 
 | File | Job |
@@ -72,7 +72,7 @@ Read `PaymentService.pay()` first. It has five steps:
 
 ## What it does not solve
 
-- **Wrong item, right shop, within limits.** The guard doesn't know which product you wanted, so this attack succeeds. A fix is to put the item or cart in the signed permission.
+- **Cart details beyond the signed item.** The demo now binds one item name into the permission. A production version should extend this to a canonical signed cart with SKU, quantity, and price.
 - Someone with full database access could rebuild the whole audit chain, or delete its newest rows. Saving the latest hash somewhere else would reveal that.
 - The two API keys are a demo. A real system needs logins and must check who owns each account.
 - The default agent is a simple simulation that always falls for tricks. The numbers measure the guard, not how often a real AI is fooled.

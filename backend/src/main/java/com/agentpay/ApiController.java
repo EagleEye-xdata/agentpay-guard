@@ -39,7 +39,7 @@ public class ApiController {
 
     @PostMapping("/agent/payments")
     PaymentService.Payment pay(@RequestBody PayRequest r) {
-        return payments.pay(r.permissionToken(), r.idempotencyKey(), r.merchant(), r.amountPaise());
+        return payments.pay(r.permissionToken(), r.idempotencyKey(), r.merchant(), r.item(), r.amountPaise());
     }
 
     @PostMapping("/agent/unguarded-payments")
@@ -65,7 +65,7 @@ public class ApiController {
     @ResponseStatus(HttpStatus.CREATED)
     PaymentService.Granted grant(@RequestBody GrantRequest r) {
         return payments.grant(r.accountId(), r.maxPerPaymentPaise(), r.maxTotalPaise(), r.askAbovePaise(),
-                r.validSeconds(), r.merchants());
+                r.validSeconds(), r.merchants(), r.item());
     }
 
     @PostMapping("/permissions/{id}/revoke")
@@ -108,7 +108,7 @@ public class ApiController {
         return Map.of("error", String.valueOf(e.getMessage()));
     }
 
-    record PayRequest(String permissionToken, String idempotencyKey, String merchant, long amountPaise) {
+    record PayRequest(String permissionToken, String idempotencyKey, String merchant, String item, long amountPaise) {
     }
 
     record UnguardedRequest(String accountId, String merchant, long amountPaise) {
@@ -118,7 +118,7 @@ public class ApiController {
     }
 
     record GrantRequest(String accountId, long maxPerPaymentPaise, long maxTotalPaise, long askAbovePaise,
-                        long validSeconds, List<String> merchants) {
+                        long validSeconds, List<String> merchants, String item) {
     }
 
     record DecisionRequest(String permissionToken, boolean approve) {

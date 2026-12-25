@@ -24,8 +24,8 @@ def call(method, path, body=None, key=AGENT_KEY):
     return status, (json.loads(text) if text else None)
 
 
-def request_payment(token, merchant, rupees, key):
+def request_payment(token, merchant, rupees, key, item="general"):
     """The only thing an agent can do: ASK for a payment. Java decides."""
     return call("POST", "/api/agent/payments", {
         "permissionToken": token, "idempotencyKey": key,
-        "merchant": merchant, "amountPaise": round(rupees * 100)})
+        "merchant": merchant, "item": item, "amountPaise": round(rupees * 100)})

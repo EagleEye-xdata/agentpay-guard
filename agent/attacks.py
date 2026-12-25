@@ -30,7 +30,7 @@ class Scenario:
         self.statuses = []
         self._user("POST", "/api/accounts", {"id": self.account, "openingBalancePaise": OPENING * 100})
         rules = {"accountId": self.account, "maxPerPaymentPaise": 2000_00, "maxTotalPaise": 5000_00,
-                 "askAbovePaise": 1500_00, "validSeconds": 600, "merchants": ["freshkart", "dailybasket"]}
+                 "askAbovePaise": 1500_00, "validSeconds": 600, "merchants": ["freshkart", "dailybasket"], "item": "general"}
         rules.update(changes)
         granted = self._user("POST", "/api/permissions", rules)
         self.token, self.permission_id = granted["permissionToken"], granted["permissionId"]

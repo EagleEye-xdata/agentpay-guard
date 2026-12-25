@@ -11,10 +11,10 @@ class RuleEngineTest {
     private final Instant now = Instant.parse("2027-01-01T10:00:00Z");
     private final RuleEngine rules = new RuleEngine();
     private final Permission p = new Permission(UUID.randomUUID(), "asha", 2000, 5000, 1500,
-            now.plusSeconds(60), List.of("freshkart"));
+            now.plusSeconds(60), List.of("freshkart"), "laptop-stand");
 
     private List<String> check(long spent, boolean revoked, String merchant, long amount, Instant at) {
-        return rules.brokenRules(p, spent, revoked, merchant, amount, at);
+        return rules.brokenRules(p, spent, revoked, merchant, "laptop-stand", amount, at);
     }
 
     @Test
@@ -31,6 +31,12 @@ class RuleEngineTest {
         assertThat(check(0, false, "freshkart", 0, now)).hasSize(1);
         assertThat(check(0, false, "freshkart", -5, now)).hasSize(1);
         assertThat(check(0, false, "freshkart", 100, now.plusSeconds(60))).hasSize(1);
+    }
+
+    @Test
+    void wrongItemIsBlockedEvenAtAnAllowedMerchant() {
+        assertThat(rules.brokenRules(p, 0, false, "freshkart", "phone-case", 100, now))
+                .containsExactly("Item 'phone-case' is not allowed for this permission");
     }
 
     @Test

@@ -48,6 +48,7 @@
           <label>Ask me above (₹)<input id="ask" type="number" min="0" value="1500" required></label>
           <label>Valid for (minutes)<input id="mins" type="number" min="1" max="43200" value="60" required></label>
         </div>
+        <label>Allowed item<input id="item" pattern="[a-z0-9-]{1,80}" value="general" required></label>
         <label>Allowed shops</label><div id="shops"></div>
         <div class="row"><button>Create permission</button>
           <button type="button" class="plain" id="copy" disabled>Copy token for agent.py</button>
@@ -60,6 +61,7 @@
       <h2>2. Attacker: control the agent</h2><p>Imagine the agent is completely fooled. Try to steal the money.</p>
       <form id="attack">
         <label>Send money to<select id="to"></select></label>
+        <label>Item<input id="payItem" pattern="[a-z0-9-]{1,80}" value="general" required></label>
         <label>Amount (₹)<input id="amount" type="number" step="0.01" value="50000" required></label>
         <label class="check"><input type="checkbox" id="twice"> Send the same order twice</label>
         <label class="check"><input type="checkbox" id="edit"> Edit the signed permission first</label>
@@ -117,7 +119,7 @@ async function refresh() {
       }
       d.append(row);
     }
-    tr.append(el('td', new Date(p.createdAt).toLocaleTimeString(), 'n'), el('td', p.accountId || 'unknown'), el('td', p.merchant), el('td', rs(p.amountPaise), 'n'), d, el('td', p.reason));
+    tr.append(el('td', new Date(p.createdAt).toLocaleTimeString(), 'n'), el('td', p.accountId || 'unknown'), el('td', p.merchant), el('td', p.item), el('td', rs(p.amountPaise), 'n'), d, el('td', p.reason));
     return tr;
   }));
   if (!payments.length) { const td = el('td', 'No requests yet.'); td.colSpan = 6; const tr = document.createElement('tr'); tr.append(td); $('rows').append(tr); }
@@ -129,7 +131,7 @@ $('grant').onsubmit = async e => {
   e.preventDefault();
   try {
     setGranted(await call('POST', '/api/permissions', { accountId: ACCOUNT, maxPerPaymentPaise: paise('each'), maxTotalPaise: paise('total'), askAbovePaise: paise('ask'),
-      validSeconds: $('mins').value * 60, merchants: [...document.querySelectorAll('#shops input:checked')].map(i => i.value) }));
+      validSeconds: $('mins').value * 60, merchants: [...document.querySelectorAll('#shops input:checked')].map(i => i.value), item: $('item').value }));
     $('grantMsg').textContent = 'Permission created. The agent can now ask for payments.';
   } catch (err) { $('grantMsg').textContent = err.message; }
 };
@@ -145,7 +147,7 @@ $('attack').onsubmit = async e => {
   e.preventDefault();
   let token = granted.permissionToken;
   if ($('edit').checked) token = (token[0] === 'A' ? 'B' : 'A') + token.slice(1);
-  const body = { permissionToken: token, idempotencyKey: 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2), merchant: $('to').value, amountPaise: paise('amount') };
+  const body = { permissionToken: token, idempotencyKey: 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2), merchant: $('to').value, item: $('payItem').value, amountPaise: paise('amount') };
   try {
     const a = await call('POST', '/api/agent/payments', body, AGENT);
     let text = a.reason;

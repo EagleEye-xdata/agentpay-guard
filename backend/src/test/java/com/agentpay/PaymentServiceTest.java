@@ -112,6 +112,15 @@ class PaymentServiceTest {
     }
 
     @Test
+    void wrongItemAtAllowedMerchantIsBlocked() {
+        var g = service.grant(account, 2000, 5000, 5000, 600, List.of("freshkart"), "laptop-stand");
+        var payment = service.pay(g.permissionToken(), "wrong-item", "freshkart", "phone-case", 100);
+        assertThat(payment.status()).isEqualTo("BLOCKED");
+        assertThat(payment.reason()).contains("not allowed");
+        assertThat(balance()).isEqualTo(10_000);
+    }
+
+    @Test
     void editingTheAuditLogIsNoticed() {
         long seq = db.sql("SELECT max(seq) FROM audit_log").query(Long.class).single();
         String old = db.sql("SELECT details FROM audit_log WHERE seq = ?").param(seq).query(String.class).single();
