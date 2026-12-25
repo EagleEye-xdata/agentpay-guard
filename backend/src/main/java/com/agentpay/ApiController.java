@@ -61,7 +61,7 @@ public class ApiController {
     @PostMapping("/agent/payments")
     PaymentService.Payment pay(@RequestBody PayRequest r) {
         return payments.pay(r.permissionToken(), r.idempotencyKey(), r.merchant(), r.item(),
-                r.category() == null ? "general" : r.category(), r.amountPaise());
+                r.category() == null ? "general" : r.category(), r.currency() == null ? "INR" : r.currency(), r.amountPaise());
     }
 
     @PostMapping("/agent/unguarded-payments")
@@ -76,7 +76,7 @@ public class ApiController {
     @ResponseStatus(HttpStatus.CREATED)
     void openAccount(@RequestBody OpenRequest r,
                      @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
-        payments.openAccount(r.id(), r.openingBalancePaise(), userId);
+        payments.openAccount(r.id(), r.openingBalancePaise(), r.currency() == null ? "INR" : r.currency(), userId);
     }
 
     @GetMapping("/accounts")
@@ -94,7 +94,7 @@ public class ApiController {
         return payments.grant(r.accountId(), r.maxPerPaymentPaise(), r.maxTotalPaise(), r.askAbovePaise(),
                 r.validSeconds(), r.merchants(), r.item(),
                 r.scopes() == null ? List.of("payments") : r.scopes(),
-                r.category() == null ? "general" : r.category(), userId);
+                r.category() == null ? "general" : r.category(), r.currency() == null ? "INR" : r.currency(), userId);
     }
 
     @PostMapping("/permissions/{id}/revoke")
@@ -155,17 +155,17 @@ public class ApiController {
         return Map.of("error", String.valueOf(e.getMessage()));
     }
 
-    record PayRequest(String permissionToken, String idempotencyKey, String merchant, String item, String category, long amountPaise) {
+    record PayRequest(String permissionToken, String idempotencyKey, String merchant, String item, String category, String currency, long amountPaise) {
     }
 
     record UnguardedRequest(String accountId, String merchant, long amountPaise) {
     }
 
-    record OpenRequest(String id, long openingBalancePaise) {
+    record OpenRequest(String id, long openingBalancePaise, String currency) {
     }
 
     record GrantRequest(String accountId, long maxPerPaymentPaise, long maxTotalPaise, long askAbovePaise,
-                        long validSeconds, List<String> merchants, String item, List<String> scopes, String category) {
+                        long validSeconds, List<String> merchants, String item, List<String> scopes, String category, String currency) {
     }
 
     record DecisionRequest(String permissionToken, boolean approve) {

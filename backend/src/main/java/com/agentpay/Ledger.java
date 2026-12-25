@@ -29,13 +29,15 @@ public class Ledger {
         // FOR UPDATE locks both rows, so a second payment waits here until we finish.
         // ORDER BY id: everyone locks in the same order, which prevents deadlocks.
         Map<String, Account> locked = new HashMap<>();
-        db.sql("SELECT id, kind, balance_paise FROM accounts WHERE id IN (:from, :to) ORDER BY id FOR UPDATE")
+        db.sql("SELECT id, kind, balance_paise, currency FROM accounts WHERE id IN (:from, :to) ORDER BY id FOR UPDATE")
                 .param("from", from).param("to", to)
-                .query((rs, n) -> new Account(rs.getString(1), rs.getString(2), rs.getLong(3)))
+                .query((rs, n) -> new Account(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getString(4)))
                 .list().forEach(a -> locked.put(a.id(), a));
         if (locked.size() != 2) throw new IllegalArgumentException("Unknown account");
 
         Account payer = locked.get(from);
+        Account payee = locked.get(to);
+        if (!payer.currency().equals(payee.currency())) throw new IllegalArgumentException("Currency mismatch");
         if (!payer.kind().equals("BANK") && payer.balancePaise() < amount) return false;
 
         addEntry(transferId, from, -amount);
@@ -62,6 +64,6 @@ public class Ledger {
                 """).query(Boolean.class).single();
     }
 
-    public record Account(String id, String kind, long balancePaise) {
+    public record Account(String id, String kind, long balancePaise, String currency) {
     }
 }

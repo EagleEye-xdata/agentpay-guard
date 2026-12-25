@@ -15,11 +15,19 @@ public record Permission(
         List<String> merchants,
         String item,
         List<String> scopes,
-        String category) {
+        String category,
+        String currency) {
 
     public Permission(UUID id, String accountId, long maxPerPayment, long maxTotal, long askAbove,
                       Instant expiresAt, List<String> merchants, String item) {
         this(id, accountId, maxPerPayment, maxTotal, askAbove, expiresAt, merchants, item,
-                List.of("payments"), "general");
+                List.of("payments"), "general", "INR");
+    }
+
+    public Permission(UUID id, String accountId, long maxPerPayment, long maxTotal, long askAbove,
+                      Instant expiresAt, List<String> merchants, String item,
+                      List<String> scopes, String category) {
+        this(id, accountId, maxPerPayment, maxTotal, askAbove, expiresAt, merchants, item,
+                scopes, category, "INR");
     }
 }

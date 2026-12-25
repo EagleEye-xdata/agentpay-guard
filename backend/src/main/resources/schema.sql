@@ -20,12 +20,16 @@ CREATE TABLE IF NOT EXISTS accounts (
     id            TEXT PRIMARY KEY,
     kind          TEXT   NOT NULL CHECK (kind IN ('USER', 'MERCHANT', 'BANK')),
     owner_id      TEXT REFERENCES users (id),
+    currency      CHAR(3) NOT NULL DEFAULT 'INR' CHECK (currency ~ '^[A-Z]{3}$'),
     balance_paise BIGINT NOT NULL DEFAULT 0,
     -- Last line of defence: only the bank account may go below zero.
     CHECK (kind = 'BANK' OR balance_paise >= 0)
 );
 
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS owner_id TEXT REFERENCES users (id);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS currency CHAR(3) NOT NULL DEFAULT 'INR';
+ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_currency_check;
+ALTER TABLE accounts ADD CONSTRAINT accounts_currency_check CHECK (currency ~ '^[A-Z]{3}$');
 
 CREATE TABLE IF NOT EXISTS permissions (
     id          UUID PRIMARY KEY,
@@ -43,6 +47,7 @@ CREATE TABLE IF NOT EXISTS payments (
     merchant        TEXT   NOT NULL,
     item            TEXT   NOT NULL DEFAULT 'general',
     category        TEXT   NOT NULL DEFAULT 'general',
+    currency        CHAR(3) NOT NULL DEFAULT 'INR',
     amount_paise    BIGINT NOT NULL,
     status          TEXT   NOT NULL CHECK (status IN ('APPROVED', 'BLOCKED', 'PENDING', 'CANCELLED', 'REFUNDED')),
     reason          TEXT   NOT NULL,
@@ -52,6 +57,7 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'general';
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS currency CHAR(3) NOT NULL DEFAULT 'INR';
 ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_status_check;
 ALTER TABLE payments ADD CONSTRAINT payments_status_check
     CHECK (status IN ('APPROVED', 'BLOCKED', 'PENDING', 'CANCELLED', 'REFUNDED'));
