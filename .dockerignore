@@ -1,0 +1,10 @@
+.git
+.github
+.codex
+docs/dashboard.png
+frontend/node_modules
+frontend/dist
+backend/target
+agent/__pycache__
+**/*.pyc
+*.log
