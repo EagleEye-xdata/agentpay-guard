@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.sql.Timestamp;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
@@ -48,7 +49,7 @@ public class AuthService {
         random.nextBytes(token);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(token);
         db.sql("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-                .params(hashToken(raw), user.id(), Instant.now().plus(8, ChronoUnit.HOURS)).update();
+                .params(hashToken(raw), user.id(), Timestamp.from(Instant.now().plus(8, ChronoUnit.HOURS))).update();
         return raw;
     }
 
