@@ -18,14 +18,16 @@ public class WebConfig implements WebMvcConfigurer {
 
     public WebConfig(@Value("${agentpay.user-key}") String userKey,
                      @Value("${agentpay.agent-key}") String agentKey,
+                     @Value("${agentpay.user-key-hash}") String userKeyHash,
+                     @Value("${agentpay.agent-key-hash}") String agentKeyHash,
                      @Value("${agentpay.signing-secret}") String secret,
                      @Value("${agentpay.demo-mode}") boolean demoMode) {
-        if (!demoMode && (userKey.isBlank() || agentKey.isBlank() || secret.isBlank()
-                || userKey.startsWith("demo-") || agentKey.startsWith("demo-") || secret.startsWith("demo-"))) {
-            throw new IllegalStateException("Set non-demo USER_KEY, AGENT_KEY and SIGNING_SECRET when DEMO_MODE=false");
+        if (!demoMode && (userKeyHash.isBlank() || agentKeyHash.isBlank() || secret.isBlank()
+                || secret.startsWith("demo-") || !isSha256(userKeyHash) || !isSha256(agentKeyHash))) {
+            throw new IllegalStateException("Set USER_KEY_HASH, AGENT_KEY_HASH and non-demo SIGNING_SECRET when DEMO_MODE=false");
         }
-        this.userKey = userKey;
-        this.agentKey = agentKey;
+        this.userKey = demoMode ? ApiKeyHash.sha256(userKey) : userKeyHash.toLowerCase();
+        this.agentKey = demoMode ? ApiKeyHash.sha256(agentKey) : agentKeyHash.toLowerCase();
     }
 
     @Override
@@ -34,14 +36,18 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(new KeyCheck(userKey)).addPathPatterns("/api/**").excludePathPatterns("/api/agent/**");
     }
 
-    record KeyCheck(String expected) implements HandlerInterceptor {
+    record KeyCheck(String expectedHash) implements HandlerInterceptor {
         @Override
         public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
             String given = request.getHeader("X-Api-Key");
             boolean ok = given != null && MessageDigest.isEqual(
-                    given.getBytes(StandardCharsets.UTF_8), expected.getBytes(StandardCharsets.UTF_8));
+                    ApiKeyHash.sha256(given).getBytes(StandardCharsets.UTF_8), expectedHash.getBytes(StandardCharsets.UTF_8));
             if (!ok) response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return ok;
         }
+    }
+
+    private static boolean isSha256(String value) {
+        return value.matches("[0-9a-fA-F]{64}");
     }
 }

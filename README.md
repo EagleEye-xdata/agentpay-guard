@@ -168,7 +168,13 @@ This is a demo, not a production banking system. It intentionally does not provi
 - A full signed cart with SKU, quantity, tax, shipping, and price. The demo signs one item name; a production design should sign a canonical cart.
 - Protection against an operator with unrestricted database access rebuilding the entire audit history.
 
-For a non-demo deployment, set `DEMO_MODE=false`, `USER_KEY`, `AGENT_KEY`, and `SIGNING_SECRET` through a secret manager or environment configuration. Never commit real secrets.
+For a non-demo deployment, set `DEMO_MODE=false`, `USER_KEY_HASH`, `AGENT_KEY_HASH`, and `SIGNING_SECRET` through a secret manager or environment configuration. Generate the key hashes with:
+
+```powershell
+([Security.Cryptography.SHA256]::Create()).ComputeHash([Text.Encoding]::UTF8.GetBytes("replace-with-a-random-api-key")) | ForEach-Object { $_.ToString("x2") } -join ""
+```
+
+Never commit raw API keys or real secrets.
 
 ## Test evidence
 
