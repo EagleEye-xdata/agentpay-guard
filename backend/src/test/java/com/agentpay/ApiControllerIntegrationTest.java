@@ -46,6 +46,15 @@ class ApiControllerIntegrationTest {
         assertThat(response.body()).contains("\"database\":\"UP\"");
     }
 
+    @Test
+    void requestIdIsPropagatedForSupportAndTracing() throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/health"))
+                .header("X-Request-ID", "interview-trace-42").GET();
+        HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("X-Request-ID")).hasValue("interview-trace-42");
+    }
+
     private HttpResponse<String> request(String method, String path, String token, String body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json");
