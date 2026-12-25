@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: AgentPay Guard API
+  title: Second Check API
   version: 0.1.0
   description: Payment authorization boundary for untrusted AI agents.
 servers:

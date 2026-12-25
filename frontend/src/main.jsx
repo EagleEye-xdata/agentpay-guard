@@ -22,10 +22,10 @@ function AuthPanel({ onAuthenticated }) {
     finally { setBusy(false) }
   }
   return <section className="auth-card">
-    <div className="brand-mark">AG</div>
+    <div className="brand-mark">SC</div>
     <p className="eyebrow">SECURE PAYMENT CONTROL</p>
-    <h1>AgentPay Guard</h1>
-    <p className="muted">Sign in to manage permissions and review agent payment requests.</p>
+    <h1>Second Check</h1>
+    <p className="muted">Sign in to manage permissions and review payment requests.</p>
     <form onSubmit={submit} className="stack">
       <label>Username<input value={username} onChange={e => setUsername(e.target.value)} required pattern="[a-z0-9-]{3,40}" /></label>
       <label>Password<input value={password} onChange={e => setPassword(e.target.value)} required type="password" minLength="12" /></label>
@@ -57,7 +57,7 @@ function Dashboard({ onLogout }) {
 
   async function refresh() {
     let nextAccounts = await api('/accounts')
-    if (!nextAccounts.some(a => a.kind === 'USER') && !sessionStorage.getItem('agentpay.session')) {
+    if (!nextAccounts.some(a => a.kind === 'USER') && !sessionStorage.getItem('secondcheck.session')) {
       await api('/accounts', { method: 'POST', body: JSON.stringify({ id: 'demo-user', openingBalancePaise: 2000000 }) })
       nextAccounts = await api('/accounts')
     }
@@ -88,7 +88,7 @@ function Dashboard({ onLogout }) {
     } catch (error) { setMessage(error.message) }
   }
   async function logout() {
-    try { await api('/auth/logout', { method: 'POST' }) } finally { sessionStorage.removeItem('agentpay.session'); onLogout() }
+    try { await api('/auth/logout', { method: 'POST' }) } finally { sessionStorage.removeItem('secondcheck.session'); onLogout() }
   }
   async function transition(payment, action) {
     setMessage('')
@@ -109,7 +109,7 @@ function Dashboard({ onLogout }) {
 
   if (loading) return <main className="shell"><div className="loading">Loading secure dashboard…</div></main>
   return <main className="shell">
-    <header className="header"><div><p className="eyebrow">PAYMENT AUTHORIZATION CONTROL PLANE</p><h1>AgentPay Guard</h1><p className="muted">Fixed rules stand between an AI agent and the ledger.</p></div><button className="secondary" onClick={logout}>Sign out</button></header>
+    <header className="header"><div><p className="eyebrow">PAYMENT AUTHORIZATION CONTROL PLANE</p><h1>Second Check</h1><p className="muted">A clear second check before money moves.</p></div><button className="secondary" onClick={logout}>Sign out</button></header>
     <div className="metrics"><Metric label="Selected balance" value={selected ? money(selected.balancePaise) : '—'} /><Metric label="Ledger" value={checks?.ledgerBalanced ? 'Balanced' : 'Review'} good={checks?.ledgerBalanced} /><Metric label="Audit chain" value={checks?.firstDamagedAuditRow ? `Damaged at ${checks.firstDamagedAuditRow}` : 'Intact'} good={!checks?.firstDamagedAuditRow} /></div>
     <div className="grid">
       <section className="card"><div className="section-heading"><div><p className="eyebrow">ACCOUNT CONTEXT</p><h2>Choose an account</h2></div></div><label>Account<select value={accountId} onChange={e => setAccountId(e.target.value)}><option value="">Select an account…</option>{accounts.filter(a => a.kind === 'USER').map(a => <option key={a.id} value={a.id}>{a.id} · {money(a.balancePaise)} {a.currency || 'INR'}</option>)}</select></label><form onSubmit={createAccount} className="account-create"><label>New account ID<input value={newAccount} onChange={e => setNewAccount(e.target.value)} pattern="[a-z0-9-]{1,40}" placeholder="travel-budget" required /></label><label>Opening balance ₹<input type="number" min="1" value={openingBalance} onChange={e => setOpeningBalance(e.target.value)} required /></label><button className="secondary">Open account</button></form><p className="hint">Permissions are scoped to the selected account owner.</p></section>
@@ -121,6 +121,6 @@ function Dashboard({ onLogout }) {
 }
 
 function Metric({ label, value, good }) { return <div className="metric"><span>{label}</span><strong className={good === undefined ? '' : good ? 'good' : 'bad'}>{value}</strong></div> }
-function App() { const [authenticated, setAuthenticated] = useState(Boolean(sessionStorage.getItem('agentpay.session'))); return authenticated ? <Dashboard onLogout={() => setAuthenticated(false)} /> : <main className="auth-shell"><AuthPanel onAuthenticated={() => setAuthenticated(true)} /><button className="demo-link" onClick={() => setAuthenticated(true)}>Continue in demo presentation mode</button></main> }
+  function App() { const [authenticated, setAuthenticated] = useState(Boolean(sessionStorage.getItem('secondcheck.session'))); return authenticated ? <Dashboard onLogout={() => setAuthenticated(false)} /> : <main className="auth-shell"><AuthPanel onAuthenticated={() => setAuthenticated(true)} /><button className="demo-link" onClick={() => setAuthenticated(true)}>Continue in demo presentation mode</button></main> }
 
 createRoot(document.getElementById('root')).render(<App />)

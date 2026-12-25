@@ -1,4 +1,4 @@
-const storedToken = () => sessionStorage.getItem('agentpay.session')
+const storedToken = () => sessionStorage.getItem('secondcheck.session')
 let csrfReady = false
 
 async function ensureCsrf() {
@@ -31,6 +31,6 @@ export async function login(username, password) {
   const data = await api('/auth/login', {
     method: 'POST', body: JSON.stringify({ username, password }), headers: {}
   })
-  sessionStorage.setItem('agentpay.session', data.token)
+  sessionStorage.setItem('secondcheck.session', data.token)
   return data.token
 }

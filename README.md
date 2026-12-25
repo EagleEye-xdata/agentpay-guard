@@ -1,18 +1,19 @@
-# AgentPay Guard
+# Second Check
 
-AgentPay Guard is a Spring Boot payment authorization service for AI agents. An agent can request a payment, but it cannot decide whether the payment is allowed. A signed permission, deterministic rules, database locks, idempotency, and a double-entry ledger sit between the agent and the money.
+Second Check is a Spring Boot payment authorization service for people and AI agents. An agent can request a payment, but it cannot decide whether the payment is allowed. A signed permission, deterministic rules, an explainable risk check, database locks, idempotency, and a double-entry ledger sit between the agent and the money.
 
 All accounts, merchants, and money in this repository are fake. The project is designed as a security-focused payments demo and interview portfolio project.
 
-![AgentPay Guard dashboard](docs/dashboard.png)
+![Second Check dashboard](docs/dashboard.png)
 
 ## Why this project matters
 
-The core problem is an agent being manipulated by a web page or untrusted content. AgentPay Guard treats the agent as untrusted and makes the final decision in a small, testable rules engine.
+The core problem is an agent being manipulated by a web page or untrusted content. Second Check treats the agent as untrusted and makes the final decision in a small, testable rules engine.
 
 The system demonstrates:
 
 - HMAC-signed permissions that bind merchant, limits, expiry, and item.
+- An explainable local risk model that can move an allowed payment to user review, but can never override a blocked rule.
 - Currency-aware accounts and signed permissions; cross-currency ledger transfers are rejected.
 - Signed daily and monthly spending caps enforced against calendar-period ledger usage.
 - Per-key API rate limiting with a clear `429` response when the limit is exceeded.
@@ -214,6 +215,28 @@ The demo exposes `POST /api/auth/register` so the dashboard can create a local u
 In production, send `Authorization: Bearer <session-token>` on user endpoints. Every user account has an `owner_id`; account lists, payment lists, permission grants, permission revocation, payment decisions, and account creation are checked against the authenticated user. Agent endpoints remain separately protected by the agent API key. The demo API key is a presentation-only compatibility path and is not a production identity mechanism.
 
 Permissions default to the `payments` scope and `general` category for backward compatibility. New grants can provide an explicit scope list and category; both values are included in the HMAC-signed permission token and checked for every payment.
+
+### Why the name Second Check
+
+The project is not trying to replace the person with an AI decision. The agent makes
+a request, fixed rules reject anything outside the signed permission, and a small
+explainable risk model can add one more user review when an otherwise allowed payment
+looks unusual. That is the whole idea behind the name: a second check before money
+moves.
+
+### Explainable risk review
+
+After the deterministic permission checks pass, the local logistic-regression model
+looks at four signals: amount compared with the account's recent average, whether the
+merchant is new, payment volume in the last ten minutes, and late-night timing. It
+uses the checked-in `backend/src/main/resources/risk-model.json` coefficients and
+returns the reasons that pushed the score up. With fewer than five approved payments,
+the model stays out of the way rather than pretending it knows the user's habits.
+
+The model is trained on synthetic reference data and is not a fraud guarantee. It is
+an interview-friendly example of a safer design boundary: rules decide what is
+permitted, risk scoring only makes an allowed request stricter, and the user remains
+the final approver.
 
 ## Test evidence
 
