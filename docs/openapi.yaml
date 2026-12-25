@@ -56,6 +56,7 @@ paths:
               properties:
                 id: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
                 openingBalancePaise: { type: integer, format: int64, minimum: 1 }
+                currency: { type: string, pattern: '^[A-Z]{3}$', default: INR }
       responses:
         '201': { description: Account created }
   /api/permissions:
@@ -78,6 +79,7 @@ paths:
                 item: { type: string }
                 scopes: { type: array, items: { type: string } }
                 category: { type: string, default: general }
+                currency: { type: string, pattern: '^[A-Z]{3}$', default: INR }
       responses:
         '201': { description: Permission created }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -99,6 +101,7 @@ paths:
                 merchant: { type: string }
                 item: { type: string }
                 category: { type: string, default: general }
+                currency: { type: string, pattern: '^[A-Z]{3}$', default: INR }
                 amountPaise: { type: integer, format: int64, minimum: 1 }
       responses:
         '200': { description: Approved, blocked, or pending decision }
@@ -137,3 +140,4 @@ components:
         id: { type: string }
         kind: { type: string, enum: [USER, MERCHANT, BANK] }
         balancePaise: { type: integer, format: int64 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }

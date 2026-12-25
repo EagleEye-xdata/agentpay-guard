@@ -54,5 +54,7 @@ class RuleEngineTest {
                 now.plusSeconds(60), List.of("freshkart"), "laptop-stand", List.of("payments"), "electronics");
         assertThat(rules.brokenRules(paymentsOnly, 0, false, "freshkart", "laptop-stand", "grocery", 100, now))
                 .contains("Category 'grocery' is not allowed for this permission");
+        assertThat(rules.brokenRules(p, 0, false, "freshkart", "laptop-stand", "general", "USD", 100, now))
+                .contains("Currency 'USD' is not allowed for this permission");
     }
 }

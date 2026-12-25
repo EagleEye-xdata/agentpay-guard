@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Runs against a real PostgreSQL, because locks can't be tested properly with a fake one. */
 @SpringBootTest
@@ -127,6 +128,17 @@ class PaymentServiceTest {
         assertThat(service.cancel(payment.id(), null).status()).isEqualTo("CANCELLED");
         assertThat(balance()).isEqualTo(10_000);
         assertThatThrownBy(() -> service.cancel(payment.id(), null)).hasMessageContaining("Only pending");
+    }
+
+    @Test
+    @Transactional
+    void ledgerRejectsTransfersAcrossCurrencies() {
+        String usdAccount = "usd-" + UUID.randomUUID().toString().substring(0, 8);
+        service.openAccount(usdAccount, 1000, "USD", null);
+        assertThat(db.sql("SELECT currency FROM accounts WHERE id = ?").param(usdAccount).query(String.class).single())
+                .isEqualTo("USD");
+        assertThatThrownBy(() -> ledger.transfer(UUID.randomUUID(), account, usdAccount, 100))
+                .hasMessageContaining("Currency mismatch");
     }
 
     @Test
