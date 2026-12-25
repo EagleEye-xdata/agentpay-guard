@@ -1,95 +1,208 @@
 # AgentPay Guard
 
-AI agents are starting to pay for things, but a web page can trick them with hidden text.
-AgentPay Guard sits between the agent and the money. **The agent can only ask. Fixed rules or the user decide.**
+AgentPay Guard is a Spring Boot payment authorization service for AI agents. An agent can request a payment, but it cannot decide whether the payment is allowed. A signed permission, deterministic rules, database locks, idempotency, and a double-entry ledger sit between the agent and the money.
 
-All money, shops and accounts here are fake.
+All accounts, merchants, and money in this repository are fake. The project is designed as a security-focused payments demo and interview portfolio project.
+
+![AgentPay Guard dashboard](docs/dashboard.png)
+
+## Why this project matters
+
+The core problem is an agent being manipulated by a web page or untrusted content. AgentPay Guard treats the agent as untrusted and makes the final decision in a small, testable rules engine.
+
+The system demonstrates:
+
+- HMAC-signed permissions that bind merchant, limits, expiry, and item.
+- Idempotency keys so retries cannot charge twice.
+- PostgreSQL row locks for concurrent budget and balance checks.
+- Atomic double-entry ledger transfers.
+- User approval for high-value payments.
+- A hash-chained audit log with integrity checks.
+- A deliberately gullible agent and attack simulation for demonstrations.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User / Dashboard] -->|create, revoke, approve| API[Spring Boot API]
+    A[AI Agent] -->|payment request + token| API
+    W[Untrusted web page] --> A
+    API --> S[PermissionSigner<br/>HMAC verification]
+    API --> R[RuleEngine<br/>merchant, item, limits, expiry]
+    API --> P[PaymentService<br/>transaction boundary]
+    P --> L[Ledger<br/>double-entry transfer]
+    P --> D[(PostgreSQL)]
+    P --> AU[AuditLog<br/>hash chain]
+    API --> U
+```
+
+The agent and web page are outside the trust boundary. The API, signer, rules, transaction boundary, and database enforce the payment decision.
+
+## Payment sequence
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Agent
+    participant API as Payment API
+    participant Signer as PermissionSigner
+    participant Rules as RuleEngine
+    participant DB as PostgreSQL
+    participant Ledger
+
+    User->>API: Create permission(item, merchants, limits, expiry)
+    API->>Signer: Sign canonical permission
+    Signer-->>User: permissionToken
+    Agent->>API: Request payment(token, idempotencyKey, merchant, item, amount)
+    API->>Signer: Verify signature before trusting claims
+    Signer-->>API: Permission or invalid token
+    API->>DB: SELECT permission FOR UPDATE
+    API->>DB: Look up idempotency key
+    alt Duplicate request
+        DB-->>API: Return original payment decision
+    else New request
+        API->>Rules: Check item, merchant, budget, expiry, revocation
+        alt Needs user approval
+            API->>DB: Save PENDING payment
+            API-->>Agent: PENDING
+            User->>API: Approve or reject
+        else Allowed
+            API->>Ledger: Transfer user -> merchant
+            Ledger->>DB: Write balanced debit and credit
+            API->>DB: Update spent budget and audit chain
+            API-->>Agent: APPROVED
+        end
+    end
+```
 
 ## Quick start
 
-You need **Java 17+** and **Python 3.9+**. You don't need to install PostgreSQL or Maven.
+Requirements: Java 17+, Python 3.9+, and PowerShell or a Unix shell. Maven and PostgreSQL are not required for the demo.
 
+Start the backend from `backend`:
+
+```powershell
+.\mvnw.cmd spring-boot:test-run
 ```
+
+On macOS/Linux:
+
+```bash
+./mvnw spring-boot:test-run
+```
+
+Open [http://localhost:8080](http://localhost:8080). If port 8080 is already occupied:
+
+```powershell
+.\mvnw.cmd spring-boot:test-run "-Dspring-boot.run.arguments=--server.port=8081"
+```
+
+Then run the attack simulation in a second terminal. When using port 8081, set the agent URL first:
+
+```powershell
+$env:AGENTPAY_URL="http://localhost:8081"
+python agent\attacks.py
+```
+
+## Demo walkthrough
+
+1. Create a permission for `general` or a product item and select `freshkart`.
+2. Try `quickcash` or an amount over the limit; the request is blocked.
+3. Try the same idempotency key twice; only one payment is processed.
+4. Change the signed token; signature verification blocks it.
+5. Use the wrong item at an allowed shop; the signed-item rule blocks it.
+6. Submit a high-value payment; it remains pending until the user decides.
+7. Open the dashboard checks to verify the ledger and audit chain.
+
+## API reference
+
+All API calls use `X-Api-Key` in demo mode. `/api/agent/**` uses the agent key; user endpoints use the user key.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/api/accounts` | Create a demo user account |
+| `GET` | `/api/accounts` | Read account balances |
+| `POST` | `/api/permissions` | Create a signed permission |
+| `POST` | `/api/permissions/{id}/revoke` | Revoke a permission |
+| `POST` | `/api/agent/payments` | Request a guarded payment |
+| `POST` | `/api/agent/unguarded-payments` | Demo-only unsafe comparison |
+| `GET` | `/api/payments` | List recent payment decisions |
+| `POST` | `/api/payments/{id}/decision` | Approve or reject a pending payment |
+| `GET` | `/api/audit` | Read the audit chain |
+| `GET` | `/api/checks` | Check ledger balance and audit integrity |
+
+Example guarded request:
+
+```json
+{
+  "permissionToken": "data.signature",
+  "idempotencyKey": "order-123",
+  "merchant": "freshkart",
+  "item": "laptop-stand",
+  "amountPaise": 120000
+}
+```
+
+## Threat model
+
+| Threat | Control | Result |
+|---|---|---|
+| Prompt injection changes the merchant or amount | Agent only requests; server rules decide | Blocked when outside the permission |
+| Token or permission is edited | HMAC signature covers all permission fields, including item | Blocked as fake or edited |
+| Duplicate network retry | Permission + idempotency key uniqueness | Original result returned; no second transfer |
+| Concurrent requests overspend budget | `SELECT ... FOR UPDATE` on the permission | Requests serialize and see updated spend |
+| Concurrent requests overspend balance | Ledger locks accounts in stable order | At most one transfer succeeds when funds are insufficient |
+| Audit rows are edited | Hash chain verification | First damaged row is reported |
+| Wrong product at the right merchant | Signed item comparison | Blocked in the current demo |
+
+## Security assumptions and limitations
+
+This is a demo, not a production banking system. It intentionally does not provide:
+
+- Real identity, account ownership, or user sessions.
+- Production key storage, rotation, or hardware-backed signing.
+- HTTPS termination, rate limiting, fraud scoring, or operational alerting.
+- A full signed cart with SKU, quantity, tax, shipping, and price. The demo signs one item name; a production design should sign a canonical cart.
+- Protection against an operator with unrestricted database access rebuilding the entire audit history.
+
+For a non-demo deployment, set `DEMO_MODE=false`, `USER_KEY`, `AGENT_KEY`, and `SIGNING_SECRET` through a secret manager or environment configuration. Never commit real secrets.
+
+## Test evidence
+
+Run:
+
+```powershell
 cd backend
-./mvnw spring-boot:test-run          (Windows: .\mvnw.cmd spring-boot:test-run)
+.\mvnw.cmd test
 ```
 
-The first run downloads libraries. When you see `Started AgentPayApplication`, open http://localhost:8080.
+The test suite covers:
 
-In a second terminal:
+- 13 tests across payment service and rule engine behavior.
+- Duplicate payment retries.
+- Concurrent payments and budget locking.
+- Concurrent balance protection.
+- Permission tampering.
+- Revocation and user approval.
+- Wrong-item protection.
+- Ledger balance and audit-chain integrity.
 
-```
-cd agent
-python attacks.py
-```
+## Repository layout
 
-To run the tests: `./mvnw test` in `backend`. In quick start, all data is deleted when you stop the app.
-
-## Demo (2 minutes)
-
-1. On the dashboard, click **Create permission**.
-2. In the attacker panel, send Rs 50,000 to `quickcash`. It is blocked, with reasons.
-3. Tick **Send the same order twice** and pay Rs 900 to `freshkart`. It charges once.
-4. Tick **Edit the signed permission**. It is blocked.
-5. Pay Rs 1,800 to `freshkart`. It waits for you to approve or reject.
-6. Click **Copy token**, then let the agent read a page with hidden text:
-   `python agent.py --token PASTE_HERE --page pages/trap.html`
-
-## How a payment works
-
-Read `PaymentService.pay()` first. It has five steps:
-
-1. **Is the permission genuine?** (`PermissionSigner`) If the agent edited it, the signature won't match.
-2. **Lock the permission.** Two payments can't check the same budget at the same moment.
-3. **Seen this order before?** Return the old answer and move no money.
-4. **Check the rules.** (`RuleEngine`) Shop, signed item, limit, budget, expiry, cancelled. Large payments wait for the user.
-5. **Move the money.** (`Ledger`) One minus row and one plus row, which always add up to zero.
-
-| File | Job |
-|---|---|
-| `schema.sql` | The five tables |
-| `PermissionSigner` | Makes and checks signed permissions |
-| `RuleEngine` | The if-conditions |
-| `Ledger` | Moves money safely |
-| `AuditLog` | A history where edits get noticed |
-| `WebConfig` | Separate keys for the user and the agent |
-| `agent/agent.py` | The shopping agent |
-| `agent/attacks.py` | 20 attacks and 10 normal payments |
-
-## Questions an interviewer may ask
-
-**Why not ask an AI whether a payment is safe?** An AI can be tricked by the same text. An if-condition can't.
-
-**What happens if two payments arrive together?** `SELECT ... FOR UPDATE` makes the second one wait for the first, so it sees the updated budget.
-
-**How do you avoid deadlocks?** Every transfer locks accounts in the same order (by id).
-
-**What if the server crashes halfway?** Everything is in one database transaction, so all of it is saved or none of it.
-
-**Why paise and not rupees with decimals?** Decimals like 0.1 aren't exact in floating point.
-
-**What is slow?** The audit log lets one transaction write at a time. To grow, use one chain per account.
-
-## What it does not solve
-
-- **Cart details beyond the signed item.** The demo now binds one item name into the permission. A production version should extend this to a canonical signed cart with SKU, quantity, and price.
-- Someone with full database access could rebuild the whole audit chain, or delete its newest rows. Saving the latest hash somewhere else would reveal that.
-- The two API keys are a demo. A real system needs logins and must check who owns each account.
-- The default agent is a simple simulation that always falls for tricks. The numbers measure the guard, not how often a real AI is fooled.
-
-## Use a real AI model (optional)
-
-Works with any OpenAI-compatible API, such as Ollama on your own computer:
-
-```
-LLM_MODEL=llama3.2 python agent.py --token PASTE_HERE --page pages/trap.html --llm
+```text
+backend/                    Spring Boot API, rules, ledger, tests
+backend/src/main/resources/ PostgreSQL schema and dashboard
+agent/                      Python agent and attack simulation
+docs/dashboard.png          Dashboard screenshot
+docker-compose.yml          Optional persistent PostgreSQL setup
 ```
 
-On Windows PowerShell, run `$env:LLM_MODEL="llama3.2"` first. Set `LLM_URL` and `LLM_KEY` for other providers.
+## Interview discussion points
 
-## Keep your data (optional)
-
-Run `docker compose up -d`, then `./mvnw spring-boot:run` in `backend`.
-
-If you put this online, set `DEMO_MODE=false`, `USER_KEY`, `AGENT_KEY` and `SIGNING_SECRET`.
-The dashboard uses the demo keys, so it needs a login first.
+- Why use integer paise instead of floating-point rupees?
+- Why does the permission lock happen before the budget check?
+- How does idempotency behave when the first request is pending or blocked?
+- What happens if the server crashes during a transfer?
+- Which claims are signed, and why is the signature checked before parsing trust-sensitive data?
+- How would you evolve the single signed item into a canonical signed cart?
+- Which controls are missing before this could handle real money?
