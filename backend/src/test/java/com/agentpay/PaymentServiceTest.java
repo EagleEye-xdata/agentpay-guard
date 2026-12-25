@@ -151,6 +151,20 @@ class PaymentServiceTest {
     }
 
     @Test
+    void unusualAllowedPaymentIsSentForUserReview() {
+        var g = service.grant(account, 5000, 9000, 9000, 600, List.of("freshkart"));
+        for (int i = 0; i < 5; i++) {
+            assertThat(service.pay(g.permissionToken(), "history-" + i, "freshkart", 450).status())
+                    .isEqualTo("APPROVED");
+        }
+
+        var unusual = service.pay(g.permissionToken(), "unusual", "freshkart", 2000);
+        assertThat(unusual.status()).isEqualTo("PENDING");
+        assertThat(unusual.reason()).contains("Unusual payment");
+        assertThat(balance()).isEqualTo(7_750);
+    }
+
+    @Test
     void malformedMoneyIsRejectedBeforeAPaymentIsSaved() {
         String token = grant(2000, 5000, 5000).permissionToken();
         assertThatThrownBy(() -> service.pay(token, "negative", "freshkart", -1))

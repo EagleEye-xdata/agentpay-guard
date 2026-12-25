@@ -1,6 +1,8 @@
 package com.agentpay;
 
 import java.time.Instant;
+import java.time.Duration;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -16,19 +18,24 @@ public class PaymentService {
     private static final String KEY = "[A-Za-z0-9-]{1,80}";
     private static final String ITEM = "[a-z0-9-]{1,80}";
     private static final long MAX_MONEY_PAISE = 100_000_000_00L;
+    private static final int MIN_HISTORY = 5;
+    private static final ZoneId RISK_ZONE = ZoneId.of("Asia/Kolkata");
 
     private final JdbcClient db;
     private final PermissionSigner signer;
     private final RuleEngine rules;
     private final Ledger ledger;
     private final AuditLog audit;
+    private final RiskModel riskModel;
 
-    public PaymentService(JdbcClient db, PermissionSigner signer, RuleEngine rules, Ledger ledger, AuditLog audit) {
+    public PaymentService(JdbcClient db, PermissionSigner signer, RuleEngine rules, Ledger ledger, AuditLog audit,
+                          RiskModel riskModel) {
         this.db = db;
         this.signer = signer;
         this.rules = rules;
         this.ledger = ledger;
         this.audit = audit;
+        this.riskModel = riskModel;
     }
 
     // ---------- Called by the AI agent ----------
@@ -90,7 +97,14 @@ public class PaymentService {
             return save(p.id(), key, p.accountId(), merchant, item, category, currency, amount, "PENDING", "Large payment: waiting for the user");
         }
 
-        // 5. Move the money.
+        // 5. Rules passed, but an explainable risk signal can still ask the user.
+        Optional<RiskModel.Risk> risk = checkRisk(p.accountId(), merchant, amount, Instant.now());
+        if (risk.isPresent() && risk.get().askUser()) {
+            return save(p.id(), key, p.accountId(), merchant, item, category, currency, amount, "PENDING",
+                    "Unusual payment (risk " + Math.round(risk.get().score() * 100) + "%): " + risk.get().reasons());
+        }
+
+        // 6. Move the money.
         UUID id = UUID.randomUUID();
         if (!moveMoney(id, p, merchant, amount)) {
             return save(p.id(), key, p.accountId(), merchant, item, category, currency, amount, "BLOCKED", "Not enough balance");
@@ -338,6 +352,24 @@ public class PaymentService {
         return new Usage(daily, monthly);
     }
 
+    /** Empty until there is enough history to make a useful comparison. */
+    private Optional<RiskModel.Risk> checkRisk(String accountId, String merchant, long amountPaise, Instant now) {
+        History history = db.sql("""
+                SELECT count(*) AS payments,
+                       COALESCE(avg(amount_paise), 0)::float8 AS usual_paise,
+                       count(*) FILTER (WHERE merchant = ?) AS at_this_shop,
+                       count(*) FILTER (WHERE created_at > ?) AS recent
+                FROM payments
+                WHERE account_id = ? AND status = 'APPROVED' AND guarded
+                  AND created_at > ?
+                """).params(merchant, java.sql.Timestamp.from(now.minus(Duration.ofMinutes(10))), accountId,
+                java.sql.Timestamp.from(now.minus(Duration.ofDays(90))))
+                .query(History.class).single();
+        if (history.payments() < MIN_HISTORY) return Optional.empty();
+        return Optional.of(riskModel.score(amountPaise / 100.0, history.usualPaise() / 100.0,
+                history.atThisShop() == 0, history.recent(), now.atZone(RISK_ZONE).getHour()));
+    }
+
     private Payment save(UUID permissionId, String key, String account, String merchant, String item, String category, String currency, long amount,
                          String status, String reason) {
         return save(UUID.randomUUID(), permissionId, key, account, merchant, item, category, currency, amount, status, reason, true);
@@ -362,6 +394,9 @@ public class PaymentService {
     }
 
     record Usage(long dailySpent, long monthlySpent) {
+    }
+
+    record History(long payments, double usualPaise, long atThisShop, long recent) {
     }
 
     public record Granted(UUID permissionId, String permissionToken) {
