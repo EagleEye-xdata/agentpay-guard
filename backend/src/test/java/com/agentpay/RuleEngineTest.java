@@ -43,4 +43,16 @@ class RuleEngineTest {
     void hugeAmountCannotOverflowTheBudgetCheck() {
         assertThat(check(5000, false, "freshkart", Long.MAX_VALUE, now)).hasSize(2);
     }
+
+    @Test
+    void scopeAndCategoryAreEnforced() {
+        Permission scoped = new Permission(UUID.randomUUID(), "asha", 2000, 5000, 1500,
+                now.plusSeconds(60), List.of("freshkart"), "laptop-stand", List.of("read"), "electronics");
+        assertThat(rules.brokenRules(scoped, 0, false, "freshkart", "laptop-stand", "electronics", 100, now))
+                .contains("Permission does not include the payments scope");
+        Permission paymentsOnly = new Permission(UUID.randomUUID(), "asha", 2000, 5000, 1500,
+                now.plusSeconds(60), List.of("freshkart"), "laptop-stand", List.of("payments"), "electronics");
+        assertThat(rules.brokenRules(paymentsOnly, 0, false, "freshkart", "laptop-stand", "grocery", 100, now))
+                .contains("Category 'grocery' is not allowed for this permission");
+    }
 }

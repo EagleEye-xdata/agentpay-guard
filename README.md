@@ -158,6 +158,7 @@ Example guarded request:
 | Concurrent requests overspend balance | Ledger locks accounts in stable order | At most one transfer succeeds when funds are insufficient |
 | Audit rows are edited | Hash chain verification | First damaged row is reported |
 | Wrong product at the right merchant | Signed item comparison | Blocked in the current demo |
+| Permission reused for an unrelated operation | Signed scopes and spending category | Blocked when the payment scope/category does not match |
 
 ## Security assumptions and limitations
 
@@ -182,6 +183,8 @@ Never commit raw API keys or real secrets.
 The demo exposes `POST /api/auth/register` so the dashboard can create a local user. Production registration is intentionally disabled; use the organization’s identity provider and provision users through a controlled migration or provisioning service. `POST /api/auth/login` returns a random, revocable bearer session token. Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes, and only a SHA-256 hash of each session token is stored.
 
 In production, send `Authorization: Bearer <session-token>` on user endpoints. Every user account has an `owner_id`; account lists, payment lists, permission grants, permission revocation, payment decisions, and account creation are checked against the authenticated user. Agent endpoints remain separately protected by the agent API key. The demo API key is a presentation-only compatibility path and is not a production identity mechanism.
+
+Permissions default to the `payments` scope and `general` category for backward compatibility. New grants can provide an explicit scope list and category; both values are included in the HMAC-signed permission token and checked for every payment.
 
 ## Test evidence
 
