@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS payments (
     item            TEXT   NOT NULL DEFAULT 'general',
     category        TEXT   NOT NULL DEFAULT 'general',
     amount_paise    BIGINT NOT NULL,
-    status          TEXT   NOT NULL CHECK (status IN ('APPROVED', 'BLOCKED', 'PENDING')),
+    status          TEXT   NOT NULL CHECK (status IN ('APPROVED', 'BLOCKED', 'PENDING', 'CANCELLED', 'REFUNDED')),
     reason          TEXT   NOT NULL,
     guarded         BOOLEAN NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'general';
+ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_status_check;
+ALTER TABLE payments ADD CONSTRAINT payments_status_check
+    CHECK (status IN ('APPROVED', 'BLOCKED', 'PENDING', 'CANCELLED', 'REFUNDED'));
 
 -- Double-entry ledger: every transfer adds one minus row and one plus row.
 CREATE TABLE IF NOT EXISTS ledger_entries (

@@ -119,6 +119,18 @@ public class ApiController {
         return payments.decide(id, r.permissionToken(), r.approve(), userId);
     }
 
+    @PostMapping("/payments/{id}/cancel")
+    PaymentService.Payment cancel(@PathVariable UUID id,
+                                  @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        return payments.cancel(id, userId);
+    }
+
+    @PostMapping("/payments/{id}/refund")
+    PaymentService.Payment refund(@PathVariable UUID id,
+                                  @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        return payments.refund(id, userId);
+    }
+
     @GetMapping("/audit")
     List<AuditLog.Row> auditRows() {
         return audit.latest();

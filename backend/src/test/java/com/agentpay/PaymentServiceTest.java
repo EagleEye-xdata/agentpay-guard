@@ -112,6 +112,24 @@ class PaymentServiceTest {
     }
 
     @Test
+    void approvedPaymentCanBeRefundedThroughTheLedger() {
+        var payment = service.pay(grant(2000, 5000, 5000).permissionToken(), "refund-1", "freshkart", 500);
+        assertThat(payment.status()).isEqualTo("APPROVED");
+        assertThat(service.refund(payment.id(), null).status()).isEqualTo("REFUNDED");
+        assertThat(balance()).isEqualTo(10_000);
+        assertThatThrownBy(() -> service.refund(payment.id(), null)).hasMessageContaining("Only approved");
+    }
+
+    @Test
+    void pendingPaymentCanBeCancelledWithoutMovingMoney() {
+        var payment = service.pay(grant(2000, 5000, 1500).permissionToken(), "cancel-1", "freshkart", 1800);
+        assertThat(payment.status()).isEqualTo("PENDING");
+        assertThat(service.cancel(payment.id(), null).status()).isEqualTo("CANCELLED");
+        assertThat(balance()).isEqualTo(10_000);
+        assertThatThrownBy(() -> service.cancel(payment.id(), null)).hasMessageContaining("Only pending");
+    }
+
+    @Test
     void wrongItemAtAllowedMerchantIsBlocked() {
         var g = service.grant(account, 2000, 5000, 5000, 600, List.of("freshkart"), "laptop-stand");
         var payment = service.pay(g.permissionToken(), "wrong-item", "freshkart", "phone-case", 100);

@@ -186,6 +186,31 @@ public class PaymentService {
     }
 
     @Transactional
+    public Payment cancel(UUID paymentId, String ownerId) {
+        Payment payment = paymentForUpdate(paymentId);
+        requireOwnedAccount(payment.accountId(), ownerId);
+        require(payment.status().equals("PENDING"), "Only pending payments can be cancelled");
+        db.sql("UPDATE payments SET status = 'CANCELLED', reason = 'Cancelled by the user' WHERE id = ?")
+                .param(paymentId).update();
+        audit.add("PAYMENT_CANCELLED", "id=" + paymentId);
+        return paymentForUpdate(paymentId);
+    }
+
+    @Transactional
+    public Payment refund(UUID paymentId, String ownerId) {
+        Payment payment = paymentForUpdate(paymentId);
+        requireOwnedAccount(payment.accountId(), ownerId);
+        require(payment.status().equals("APPROVED"), "Only approved payments can be refunded");
+        UUID transferId = UUID.randomUUID();
+        require(ledger.transfer(transferId, payment.merchant(), payment.accountId(), payment.amountPaise()),
+                "Merchant has insufficient balance for the refund");
+        db.sql("UPDATE payments SET status = 'REFUNDED', reason = 'Refunded by the user' WHERE id = ?")
+                .param(paymentId).update();
+        audit.add("PAYMENT_REFUNDED", "id=" + paymentId + " transfer=" + transferId);
+        return paymentForUpdate(paymentId);
+    }
+
+    @Transactional
     public void openAccount(String id, long openingBalance) {
         openAccount(id, openingBalance, null);
     }
@@ -247,6 +272,11 @@ public class PaymentService {
                     WHERE p.id = ? AND a.owner_id = ?
                 )""").params(permissionId, ownerId).query(Boolean.class).single();
         require(owned, "Permission is not owned by the current user");
+    }
+
+    private Payment paymentForUpdate(UUID paymentId) {
+        return db.sql("SELECT * FROM payments WHERE id = ? FOR UPDATE").param(paymentId).query(Payment.class).optional()
+                .orElseThrow(() -> new NoSuchElementException("Payment not found"));
     }
 
     private Payment save(UUID permissionId, String key, String account, String merchant, String item, String category, long amount,
