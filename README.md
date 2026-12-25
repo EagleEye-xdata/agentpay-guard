@@ -140,12 +140,15 @@ GitHub Actions runs the real PostgreSQL-backed Maven test suite and the producti
 The repository includes a non-demo Docker profile with a PostgreSQL dependency, non-root application user, startup ordering, and HTTP health checks. Provide real secret values before starting it:
 
 ```powershell
+$env:APP_PORT="8080"
 $env:DB_PASSWORD="replace-with-a-database-password"
 $env:USER_KEY_HASH="64-hex-sha256-of-user-key"
 $env:AGENT_KEY_HASH="64-hex-sha256-of-agent-key"
 $env:SIGNING_SECRET="replace-with-a-long-random-secret"
 docker compose --profile production up --build
 ```
+
+Set `APP_PORT` to another free host port, such as `8081`, if port `8080` is already in use. The container itself continues to listen on port `8080`.
 
 The application readiness probe is `GET /health` and returns `UP` only when the service can query PostgreSQL. This profile is production-shaped for the portfolio demo; HTTPS termination, external secret management, and backups still belong at the deployment boundary.
 
