@@ -38,6 +38,14 @@ class ApiControllerIntegrationTest {
         assertThat(request("GET", "/api/accounts", null, null).statusCode()).isEqualTo(401);
     }
 
+    @Test
+    void healthProbeIsPublicAndReportsDatabaseReadiness() throws Exception {
+        HttpResponse<String> response = request("GET", "/health", null, null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).contains("\"status\":\"UP\"");
+        assertThat(response.body()).contains("\"database\":\"UP\"");
+    }
+
     private HttpResponse<String> request(String method, String path, String token, String body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json");
