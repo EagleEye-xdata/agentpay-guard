@@ -103,6 +103,20 @@ paths:
       responses:
         '200': { description: Approved, blocked, or pending decision }
         '403': { description: Agent key missing or invalid }
+  /api/payments/{id}/cancel:
+    post:
+      summary: Cancel a pending payment owned by the current user
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Payment marked CANCELLED }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/payments/{id}/refund:
+    post:
+      summary: Refund an approved payment through the ledger
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Payment marked REFUNDED }
+        '400': { $ref: '#/components/responses/BadRequest' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: session-token }
