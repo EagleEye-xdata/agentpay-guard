@@ -96,14 +96,14 @@ export DEMO_MODE=true
 ./mvnw spring-boot:test-run
 ```
 
-Open [http://localhost:8080](http://localhost:8080). If port 8080 is already occupied:
+Open [http://localhost:8081](http://localhost:8081). The Python agent uses this same demo default. To use another port:
 
 ```powershell
 $env:DEMO_MODE="true"
 .\mvnw.cmd spring-boot:test-run "-Dspring-boot.run.arguments=--server.port=8081"
 ```
 
-Then run the attack simulation in a second terminal. When using port 8081, set the agent URL first:
+Then run the attack simulation in a second terminal. When using another port, set the agent URL first:
 
 ```powershell
 $env:AGENTPAY_URL="http://localhost:8081"

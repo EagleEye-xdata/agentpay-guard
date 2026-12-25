@@ -4,7 +4,7 @@ import os
 import urllib.error
 import urllib.request
 
-BASE = os.getenv("AGENTPAY_URL", "http://localhost:8080")
+BASE = os.getenv("AGENTPAY_URL", "http://localhost:8081")
 USER_KEY = os.getenv("USER_KEY", "demo-user-key")
 AGENT_KEY = os.getenv("AGENT_KEY", "demo-agent-key")
 
