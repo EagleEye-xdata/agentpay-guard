@@ -65,6 +65,43 @@ paths:
                 currency: { type: string, pattern: '^[A-Z]{3}$', default: INR }
       responses:
         '201': { description: Account created }
+  /api/agents:
+    get:
+      summary: List agents owned by the current user
+      responses:
+        '200':
+          description: Registered agent identities without plaintext keys
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Agent' } }
+    post:
+      summary: Register a scoped agent and return its plaintext key once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+                scopes: { type: array, items: { type: string } }
+      responses:
+        '201':
+          description: Agent registered; apiKey is not returned again
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegisteredAgent' }
+  /api/agents/{id}/rotate:
+    post:
+      summary: Rotate an owned agent key
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          description: New plaintext key returned once
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegisteredAgent' }
   /api/permissions:
     post:
       summary: Create an HMAC-signed payment permission
@@ -95,6 +132,7 @@ paths:
     post:
       security:
         - agentApiKey: []
+          agentIdentity: []
       summary: Request a guarded payment as an agent
       requestBody:
         required: true
@@ -132,6 +170,7 @@ components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: session-token }
     agentApiKey: { type: apiKey, in: header, name: X-Api-Key }
+    agentIdentity: { type: apiKey, in: header, name: X-Agent-Id }
   responses:
     Unauthorized: { description: Missing or expired bearer session }
     BadRequest: { description: Request validation failed }
@@ -149,3 +188,19 @@ components:
         kind: { type: string, enum: [USER, MERCHANT, BANK] }
         balancePaise: { type: integer, format: int64 }
         currency: { type: string, pattern: '^[A-Z]{3}$' }
+    Agent:
+      type: object
+      required: [id, name, scopes, active]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        scopes: { type: string }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    RegisteredAgent:
+      allOf:
+        - $ref: '#/components/schemas/Agent'
+        - type: object
+          required: [apiKey]
+          properties:
+            apiKey: { type: string, description: Plaintext key shown only on registration or rotation }

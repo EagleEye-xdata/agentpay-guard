@@ -227,6 +227,8 @@ The demo exposes `POST /api/auth/register` so the dashboard can create a local u
 
 In production, send `Authorization: Bearer <session-token>` on user endpoints. Every user account has an `owner_id`; account lists, payment lists, permission grants, permission revocation, payment decisions, and account creation are checked against the authenticated user. Agent endpoints remain separately protected by the agent API key. The demo API key is a presentation-only compatibility path and is not a production identity mechanism.
 
+Production agents are registered per user with `POST /api/agents`. Store the returned plaintext key securely, then send both `X-Agent-Id` and `X-Api-Key` on `/api/agent/**` requests. Keys are hashed at rest and can be rotated through `POST /api/agents/{id}/rotate`; plaintext is returned only during that operation.
+
 Permissions default to the `payments` scope and `general` category for backward compatibility. New grants can provide an explicit scope list and category; both values are included in the HMAC-signed permission token and checked for every payment.
 
 ### Why the name Second Check
