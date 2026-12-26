@@ -1,14 +1,16 @@
-# Second Check
+# Mandate — Agentic Payment Authorization & Risk Management System
 
-Second Check is a Spring Boot payment authorization service for people and AI agents. An agent can request a payment, but it cannot decide whether the payment is allowed. A signed permission, deterministic rules, an explainable risk check, database locks, idempotency, and a double-entry ledger sit between the agent and the money.
+*Autonomous payments. Controlled authority.*
+
+Mandate is a Spring Boot payment authorization service for people and AI agents. An agent can request a payment, but it cannot decide whether the payment is allowed. A signed permission, deterministic rules, an explainable risk check, database locks, idempotency, and a double-entry ledger sit between the agent and the money.
 
 All accounts, merchants, and money in this repository are fake. The project is designed as a security-focused payments demo and interview portfolio project.
 
-![Second Check dashboard](docs/dashboard.png)
+![Mandate dashboard](docs/dashboard.png)
 
 ## Why this project matters
 
-The core problem is an agent being manipulated by a web page or untrusted content. Second Check treats the agent as untrusted and makes the final decision in a small, testable rules engine.
+The core problem is an agent being manipulated by a web page or untrusted content. Mandate treats the agent as untrusted and makes the final decision in a small, testable rules engine.
 
 The system demonstrates:
 
@@ -231,7 +233,7 @@ Production agents are registered per user with `POST /api/agents`. Store the ret
 
 Permissions default to the `payments` scope and `general` category for backward compatibility. New grants can provide an explicit scope list and category; both values are included in the HMAC-signed permission token and checked for every payment.
 
-### Why the name Second Check
+### Why the name Mandate
 
 The project is not trying to replace the person with an AI decision. The agent makes
 a request, fixed rules reject anything outside the signed permission, and a small

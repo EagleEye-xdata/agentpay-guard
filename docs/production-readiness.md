@@ -1,6 +1,6 @@
 # Production-readiness record
 
-Second Check is a high-risk portfolio demo because it handles authentication,
+Mandate is a high-risk portfolio demo because it handles authentication,
 authorization, ledger transfers, and payment decisions. This record separates the
 evidence that exists in the repository from deployment evidence that must be supplied
 by the operator.

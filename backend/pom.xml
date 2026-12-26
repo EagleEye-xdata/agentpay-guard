@@ -10,7 +10,7 @@
     <relativePath/>
   </parent>
   <groupId>com.agentpay</groupId>
-  <artifactId>agentpay-guard</artifactId>
+  <artifactId>mandate</artifactId>
   <version>0.1.0</version>
   <properties>
     <java.version>17</java.version>

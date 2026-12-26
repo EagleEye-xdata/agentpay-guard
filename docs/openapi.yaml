@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Second Check API
+  title: Mandate API
   version: 0.1.0
   description: Payment authorization boundary for untrusted AI agents.
 servers:
