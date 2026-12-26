@@ -13,6 +13,7 @@
 ### Dashboard
 
 - Added separate approval thresholds, currency-aware formatting, payment decisions, refund/cancellation actions, and degraded protection states.
+- Added an Agent Registry drawer for registering, reviewing, rotating, and copying individually scoped agent credentials.
 - Refreshed the embedded production bundle after the dashboard redesign.
 
 ### Documentation and verification
