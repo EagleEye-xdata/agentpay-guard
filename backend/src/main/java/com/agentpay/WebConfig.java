@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -62,10 +63,11 @@ public class WebConfig implements WebMvcConfigurer {
             boolean ok = false;
             if (given != null && agentId != null) {
                 try {
-                    var agent = db.sql("SELECT owner_id, api_key_hash, scopes, active FROM agents WHERE id = ?::uuid")
-                            .param(agentId).query((rs, n) -> new AgentIdentity(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBoolean(4))).optional();
+                    UUID parsedId = UUID.fromString(agentId);
+                    var agent = db.sql("SELECT owner_id, api_key_hash, scopes, active FROM agents WHERE id = ?")
+                            .param(parsedId).query((rs, n) -> new AgentIdentity(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBoolean(4))).optional();
                     ok = agent.isPresent() && agent.get().active()
-                            && agent.get().scopes().contains("payments")
+                            && hasScope(agent.get().scopes(), "payments")
                             && MessageDigest.isEqual(ApiKeyHash.sha256(given).getBytes(StandardCharsets.UTF_8), agent.get().keyHash().getBytes(StandardCharsets.UTF_8));
                     if (ok) {
                         request.setAttribute("agentpay.agentId", agentId);
@@ -78,6 +80,11 @@ public class WebConfig implements WebMvcConfigurer {
             }
             if (!ok) response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return ok;
+        }
+
+        private static boolean hasScope(String scopes, String required) {
+            return scopes != null && java.util.Arrays.stream(scopes.split(","))
+                    .map(String::trim).anyMatch(required::equals);
         }
 
         record AgentIdentity(String ownerId, String keyHash, String scopes, boolean active) { }
