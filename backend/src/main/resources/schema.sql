@@ -16,6 +16,17 @@ CREATE TABLE IF NOT EXISTS sessions (
     revoked    BOOLEAN NOT NULL DEFAULT FALSE
 );
 
+CREATE TABLE IF NOT EXISTS agents (
+    id           UUID PRIMARY KEY,
+    owner_id     TEXT NOT NULL REFERENCES users (id),
+    name         TEXT NOT NULL,
+    api_key_hash TEXT NOT NULL UNIQUE,
+    scopes       TEXT NOT NULL DEFAULT 'payments',
+    active       BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (owner_id, name)
+);
+
 CREATE TABLE IF NOT EXISTS rate_limit_buckets (
     bucket_key    TEXT PRIMARY KEY,
     window_start  TIMESTAMPTZ NOT NULL,

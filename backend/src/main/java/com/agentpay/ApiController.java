@@ -28,15 +28,17 @@ public class ApiController {
     private final JdbcClient db;
     private final boolean demoMode;
     private final AuthService auth;
+    private final AgentService agents;
 
     public ApiController(PaymentService payments, Ledger ledger, AuditLog audit, JdbcClient db,
-                         @Value("${agentpay.demo-mode}") boolean demoMode, AuthService auth) {
+                         @Value("${agentpay.demo-mode}") boolean demoMode, AuthService auth, AgentService agents) {
         this.payments = payments;
         this.ledger = ledger;
         this.audit = audit;
         this.db = db;
         this.demoMode = demoMode;
         this.auth = auth;
+        this.agents = agents;
     }
 
     @PostMapping("/auth/register")
@@ -57,6 +59,27 @@ public class ApiController {
     }
 
     // ----- Agent -----
+
+    @PostMapping("/agents")
+    @ResponseStatus(HttpStatus.CREATED)
+    AgentService.Registered registerAgent(@RequestBody AgentRequest r,
+                                          @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        requireUser(userId);
+        return agents.register(userId, r.name(), r.scopes());
+    }
+
+    @GetMapping("/agents")
+    List<AgentService.AgentRow> listAgents(@RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        requireUser(userId);
+        return agents.list(userId);
+    }
+
+    @PostMapping("/agents/{id}/rotate")
+    AgentService.Registered rotateAgent(@PathVariable UUID id,
+                                        @RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        requireUser(userId);
+        return agents.rotate(id, userId);
+    }
 
     @PostMapping("/agent/payments")
     PaymentService.Payment pay(@RequestBody PayRequest r) {
@@ -177,6 +200,13 @@ public class ApiController {
     }
 
     record AuthRequest(String username, String password) {
+    }
+
+    record AgentRequest(String name, List<String> scopes) {
+    }
+
+    private static void requireUser(String userId) {
+        if (userId == null) throw new IllegalArgumentException("A user session is required");
     }
 
     private static String bearerToken(String authorization) {

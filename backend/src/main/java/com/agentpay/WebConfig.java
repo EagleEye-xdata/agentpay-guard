@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -18,6 +19,8 @@ public class WebConfig implements WebMvcConfigurer {
     private final RateLimiter rateLimiter;
     private final AuthService auth;
     private final boolean demoMode;
+    private final JdbcClient db;
+    private final boolean requireRegisteredAgents;
 
     public WebConfig(@Value("${agentpay.user-key}") String userKey,
                      @Value("${agentpay.agent-key}") String agentKey,
@@ -25,8 +28,10 @@ public class WebConfig implements WebMvcConfigurer {
                      @Value("${agentpay.agent-key-hash}") String agentKeyHash,
                      @Value("${agentpay.signing-secret}") String secret,
                      @Value("${agentpay.demo-mode}") boolean demoMode,
+                     @Value("${agentpay.require-registered-agents}") boolean requireRegisteredAgents,
                      RateLimiter rateLimiter,
-                     AuthService auth) {
+                     AuthService auth,
+                     JdbcClient db) {
         if (!demoMode && (userKeyHash.isBlank() || agentKeyHash.isBlank() || secret.isBlank()
                 || secret.startsWith("demo-") || !isSha256(userKeyHash) || !isSha256(agentKeyHash))) {
             throw new IllegalStateException("Set USER_KEY_HASH, AGENT_KEY_HASH and non-demo SIGNING_SECRET when DEMO_MODE=false");
@@ -36,26 +41,46 @@ public class WebConfig implements WebMvcConfigurer {
         this.rateLimiter = rateLimiter;
         this.auth = auth;
         this.demoMode = demoMode;
+        this.db = db;
+        this.requireRegisteredAgents = requireRegisteredAgents;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new RateLimitCheck(rateLimiter)).addPathPatterns("/api/**");
         registry.addInterceptor(new CsrfCheck()).addPathPatterns("/api/**");
-        registry.addInterceptor(new KeyCheck(agentKey)).addPathPatterns("/api/agent/**");
+        registry.addInterceptor(new KeyCheck(agentKey, db, requireRegisteredAgents, demoMode)).addPathPatterns("/api/agent/**");
         registry.addInterceptor(new UserAccessCheck(userKey, auth, demoMode)).addPathPatterns("/api/**")
                 .excludePathPatterns("/api/agent/**", "/api/auth/**");
     }
 
-    record KeyCheck(String expectedHash) implements HandlerInterceptor {
+    record KeyCheck(String expectedHash, JdbcClient db, boolean requireRegisteredAgents, boolean demoMode) implements HandlerInterceptor {
         @Override
         public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
             String given = request.getHeader("X-Api-Key");
-            boolean ok = given != null && MessageDigest.isEqual(
-                    ApiKeyHash.sha256(given).getBytes(StandardCharsets.UTF_8), expectedHash.getBytes(StandardCharsets.UTF_8));
+            String agentId = request.getHeader("X-Agent-Id");
+            boolean ok = false;
+            if (given != null && agentId != null) {
+                try {
+                    var agent = db.sql("SELECT owner_id, api_key_hash, scopes, active FROM agents WHERE id = ?::uuid")
+                            .param(agentId).query((rs, n) -> new AgentIdentity(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBoolean(4))).optional();
+                    ok = agent.isPresent() && agent.get().active()
+                            && agent.get().scopes().contains("payments")
+                            && MessageDigest.isEqual(ApiKeyHash.sha256(given).getBytes(StandardCharsets.UTF_8), agent.get().keyHash().getBytes(StandardCharsets.UTF_8));
+                    if (ok) {
+                        request.setAttribute("agentpay.agentId", agentId);
+                        request.setAttribute("agentpay.agentOwnerId", agent.get().ownerId());
+                    }
+                } catch (IllegalArgumentException ignored) { ok = false; }
+            }
+            if (!ok && !requireRegisteredAgents && demoMode && given != null) {
+                ok = MessageDigest.isEqual(ApiKeyHash.sha256(given).getBytes(StandardCharsets.UTF_8), expectedHash.getBytes(StandardCharsets.UTF_8));
+            }
             if (!ok) response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             return ok;
         }
+
+        record AgentIdentity(String ownerId, String keyHash, String scopes, boolean active) { }
     }
 
     record RateLimitCheck(RateLimiter limiter) implements HandlerInterceptor {

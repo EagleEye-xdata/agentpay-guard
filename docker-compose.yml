@@ -20,6 +20,7 @@ services:
       SPRING_PROFILES_ACTIVE: production
       PORT: "8080"
       DEMO_MODE: "false"
+      REQUIRE_REGISTERED_AGENTS: "true"
       DB_URL: jdbc:postgresql://db:5432/agentpay
       DB_USER: agentpay
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
