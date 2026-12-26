@@ -95,11 +95,13 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at TEXT NOT NULL,
     event      TEXT NOT NULL,
     details    TEXT NOT NULL,
+    hash_version INTEGER NOT NULL DEFAULT 1,
     prev_hash  TEXT NOT NULL,
     hash       TEXT NOT NULL
 );
 
 ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS owner_id TEXT REFERENCES users (id);
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS hash_version INTEGER NOT NULL DEFAULT 1;
 
 INSERT INTO accounts (id, kind) VALUES
     ('bank', 'BANK'),

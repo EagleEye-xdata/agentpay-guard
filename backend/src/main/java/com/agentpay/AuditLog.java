@@ -39,8 +39,8 @@ public class AuditLog {
         long seq = last == null ? 1 : last.seq() + 1;
         String prev = last == null ? START : last.hash();
         String now = Instant.now().toString();
-        db.sql("INSERT INTO audit_log (seq, created_at, event, details, owner_id, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?)")
-                .params(seq, now, event, details, ownerId, prev, hash(seq, now, event, details, prev)).update();
+        db.sql("INSERT INTO audit_log (seq, created_at, event, details, owner_id, hash_version, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+                .params(seq, now, event, details, ownerId, 2, prev, hash(2, seq, now, event, details, ownerId, prev)).update();
     }
 
     /** Returns the number of the first damaged row, or 0 if everything is fine. */
@@ -49,7 +49,7 @@ public class AuditLog {
         long expected = 1;
         for (Row r : db.sql("SELECT * FROM audit_log ORDER BY seq").query(Row.class).list()) {
             boolean ok = r.seq() == expected && r.prevHash().equals(prev)
-                    && r.hash().equals(hash(r.seq(), r.createdAt(), r.event(), r.details(), prev));
+                    && r.hash().equals(hash(r.hashVersion(), r.seq(), r.createdAt(), r.event(), r.details(), r.ownerId(), prev));
             if (!ok) return expected;
             prev = r.hash();
             expected++;
@@ -67,9 +67,12 @@ public class AuditLog {
                 .param(ownerId).query(Row.class).list();
     }
 
-    private static String hash(long seq, String time, String event, String details, String prev) {
+    private static String hash(int version, long seq, String time, String event, String details, String ownerId, String prev) {
         try {
-            String text = String.join("\n", Long.toString(seq), time, event, details, prev);
+            String text = version >= 2
+                    ? String.join("\n", Integer.toString(version), Long.toString(seq), time, event, details,
+                    ownerId == null ? "" : ownerId, prev)
+                    : String.join("\n", Long.toString(seq), time, event, details, prev);
             return HexFormat.of().formatHex(
                     MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
@@ -77,6 +80,7 @@ public class AuditLog {
         }
     }
 
-    public record Row(long seq, String createdAt, String event, String details, String ownerId, String prevHash, String hash) {
+    public record Row(long seq, String createdAt, String event, String details, String ownerId, int hashVersion,
+                      String prevHash, String hash) {
     }
 }

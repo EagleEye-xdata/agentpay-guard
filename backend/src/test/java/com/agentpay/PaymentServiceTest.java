@@ -126,6 +126,17 @@ class PaymentServiceTest {
     }
 
     @Test
+    void auditOwnerMetadataIsCoveredByTheHash() {
+        auth.register("audit-owner-" + UUID.randomUUID().toString().substring(0, 8), "a-long-enough-password");
+        long seq = db.sql("SELECT max(seq) FROM audit_log").query(Long.class).single();
+        String original = db.sql("SELECT owner_id FROM audit_log WHERE seq = ?").param(seq).query(String.class).optional().orElse(null);
+        db.sql("UPDATE audit_log SET owner_id = (SELECT id FROM users LIMIT 1) WHERE seq = ?").param(seq).update();
+        assertThat(audit.firstDamagedRow()).isEqualTo(seq);
+        db.sql("UPDATE audit_log SET owner_id = ? WHERE seq = ?").params(original, seq).update();
+        assertThat(audit.firstDamagedRow()).isZero();
+    }
+
+    @Test
     void cancelledPermissionStopsWorking() {
         var g = grant(2000, 5000, 5000);
         service.revoke(g.permissionId());
