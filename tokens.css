@@ -1,0 +1,45 @@
+/* Hallmark tokens · Workbench / modern-minimal · Cobalt-inspired security console */
+:root {
+  --color-paper: oklch(98% 0.008 105);
+  --color-paper-2: oklch(95% 0.012 105);
+  --color-paper-3: oklch(92% 0.018 105);
+  --color-ink: oklch(24% 0.025 165);
+  --color-ink-2: oklch(40% 0.025 165);
+  --color-muted: oklch(53% 0.025 165);
+  --color-rule: oklch(86% 0.018 150);
+  --color-rule-strong: oklch(75% 0.03 150);
+  --color-accent: oklch(55% 0.13 164);
+  --color-accent-hover: oklch(48% 0.13 164);
+  --color-accent-ink: oklch(98% 0.008 105);
+  --color-accent-soft: oklch(91% 0.045 164);
+  --color-focus: oklch(56% 0.16 245);
+  --color-success: oklch(45% 0.12 150);
+  --color-success-soft: oklch(92% 0.04 150);
+  --color-warning: oklch(52% 0.13 72);
+  --color-warning-soft: oklch(93% 0.055 85);
+  --color-danger: oklch(50% 0.14 25);
+  --color-danger-soft: oklch(93% 0.04 25);
+  --color-warning-border: oklch(78% 0.07 78);
+  --color-success-border: oklch(78% 0.07 150);
+  --color-warning-solid: oklch(78% 0.12 78);
+  --color-policy-ink: oklch(31% 0.025 165);
+  --color-policy-border: oklch(48% 0.03 165);
+  --color-policy-rule: oklch(42% 0.03 165);
+  --color-policy-copy: oklch(84% 0.02 105);
+  --color-policy-label: oklch(90% 0.01 105);
+  --color-policy-accent: oklch(73% 0.11 164);
+  --color-policy-muted: oklch(78% 0.02 105);
+  --color-policy-surface: oklch(29% 0.025 165);
+  --color-shadow: oklch(24% 0.025 165 / .08);
+  --color-refund-soft: oklch(93% 0.025 245);
+  --font-display: "Geist", "Segoe UI", sans-serif;
+  --font-body: "Geist", "Segoe UI", sans-serif;
+  --font-outlier: "IBM Plex Mono", "SFMono-Regular", monospace;
+  --space-xs: 4px; --space-sm: 8px; --space-md: 16px; --space-lg: 24px;
+  --space-xl: 32px; --space-2xl: 48px; --space-3xl: 72px;
+  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 18px; --radius-pill: 999px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms; --dur-med: 220ms;
+}
