@@ -121,6 +121,19 @@ python agent\attacks.py
 6. Submit a high-value payment; it remains pending until the user decides.
 7. Open the dashboard checks to verify the ledger and audit chain.
 
+## Dashboard experience
+
+The React/Vite dashboard is designed as a payment-control room rather than a generic admin panel. The first screen answers three operator questions: which account is active, whether the protection checks are healthy, and whether an agent request needs a human decision.
+
+- The review queue surfaces pending payments before charts and history.
+- Protection posture shows ledger balance, audit-chain integrity, and the rule-first decision order.
+- The policy studio signs a scoped item, category, merchant set, and spending boundary.
+- Payment activity supports live polling, search, status filters, cancellation, and refunds.
+- Account context keeps budgets separate and makes the selected balance explicit.
+- The layout collapses to a single-column mobile flow and keeps keyboard focus visible.
+
+The interface intentionally avoids invented reliability numbers or fake customer activity. Every number shown in the dashboard comes from the API or is an empty state until real demo data exists.
+
 ## API reference
 
 The complete OpenAPI 3 contract is checked in at [`docs/openapi.yaml`](docs/openapi.yaml). In demo mode, `/api/agent/**` uses the agent API key and user endpoints accept the demo user key. In production, user endpoints require a bearer session; the agent API key remains separate.
