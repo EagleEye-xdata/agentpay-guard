@@ -82,9 +82,10 @@ public class ApiController {
     }
 
     @PostMapping("/agent/payments")
-    PaymentService.Payment pay(@RequestBody PayRequest r) {
+    PaymentService.Payment pay(@RequestBody PayRequest r,
+                               @RequestAttribute(value = "agentpay.agentOwnerId", required = false) String agentOwnerId) {
         return payments.pay(r.permissionToken(), r.idempotencyKey(), r.merchant(), r.item(),
-                r.category() == null ? "general" : r.category(), r.currency() == null ? "INR" : r.currency(), r.amountPaise());
+                r.category() == null ? "general" : r.category(), r.currency() == null ? "INR" : r.currency(), r.amountPaise(), agentOwnerId);
     }
 
     @PostMapping("/agent/unguarded-payments")
@@ -104,9 +105,9 @@ public class ApiController {
 
     @GetMapping("/accounts")
     List<Ledger.Account> accounts(@RequestAttribute(value = "agentpay.userId", required = false) String userId) {
-        if (userId == null) return db.sql("SELECT id, kind, balance_paise FROM accounts ORDER BY id")
+        if (userId == null) return db.sql("SELECT id, kind, balance_paise, currency FROM accounts ORDER BY id")
                 .query(Ledger.Account.class).list();
-        return db.sql("SELECT id, kind, balance_paise FROM accounts WHERE owner_id = ? ORDER BY id")
+        return db.sql("SELECT id, kind, balance_paise, currency FROM accounts WHERE owner_id = ? ORDER BY id")
                 .param(userId).query(Ledger.Account.class).list();
     }
 

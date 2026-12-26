@@ -27,6 +27,7 @@ class PaymentServiceTest {
     @Autowired Ledger ledger;
     @Autowired AuditLog audit;
     @Autowired JdbcClient db;
+    @Autowired AuthService auth;
     private String account;
 
     @BeforeEach
@@ -104,6 +105,24 @@ class PaymentServiceTest {
         assertThat(service.decide(one.id(), g.permissionToken(), true).status()).isEqualTo("APPROVED");
         assertThat(balance()).isEqualTo(7000);
         assertThatThrownBy(() -> service.decide(one.id(), g.permissionToken(), true)).hasMessageContaining("already");
+    }
+
+    @Test
+    void registeredAgentCannotSpendAnotherUsersPermission() {
+        String ownerA = "owner-a-" + UUID.randomUUID().toString().substring(0, 8);
+        String ownerB = "owner-b-" + UUID.randomUUID().toString().substring(0, 8);
+        auth.register(ownerA, "a-long-enough-password");
+        auth.register(ownerB, "a-long-enough-password");
+        String ownerAId = auth.userId(auth.login(ownerA, "a-long-enough-password")).orElseThrow();
+        String ownerBId = auth.userId(auth.login(ownerB, "a-long-enough-password")).orElseThrow();
+        String accountId = "owned-" + UUID.randomUUID().toString().substring(0, 8);
+        service.openAccount(accountId, 10_000, "INR", ownerAId);
+        String token = service.grant(accountId, 2_000, 5_000, 5_000, 3600, List.of("freshkart"),
+                "general", List.of("payments"), "general", "INR", ownerAId).permissionToken();
+
+        assertThatThrownBy(() -> service.pay(token, "cross-owner", "freshkart", "general", "general", "INR", 100, ownerBId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("not owned");
     }
 
     @Test

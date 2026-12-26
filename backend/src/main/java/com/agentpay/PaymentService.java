@@ -57,6 +57,12 @@ public class PaymentService {
 
     @Transactional
     public Payment pay(String token, String key, String merchant, String item, String category, String currency, long amount) {
+        return pay(token, key, merchant, item, category, currency, amount, null);
+    }
+
+    @Transactional
+    public Payment pay(String token, String key, String merchant, String item, String category, String currency,
+                       long amount, String agentOwnerId) {
         require(token != null, "permissionToken is required");
         require(key != null && key.matches(KEY), "idempotencyKey must be 1-80 letters, digits or dashes");
         require(merchant != null && merchant.matches(NAME), "merchant is not a valid name");
@@ -73,6 +79,7 @@ public class PaymentService {
             return save(null, null, null, merchant, item, category, currency, amount, "BLOCKED", "Permission is fake or was edited");
         }
         Permission p = read.get();
+        requireOwnedPermission(p.id(), agentOwnerId);
 
         // 2. Lock it. Payments using the same permission now go through one at a time.
         State state = lock(p.id());
