@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, login } from './api'
+import AgentIdentityPanel from './AgentIdentityPanel'
 import './styles.css'
 
 const money = (paise, currency = 'INR') => new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(paise || 0) / 100)
@@ -40,6 +41,6 @@ function PanelHeading({ eyebrow, title, note }) { return <div className="section
 function Chart({ eyebrow, title, note, children }) { return <section className="panel chart-panel"><PanelHeading eyebrow={eyebrow} title={title} note={note} /><div className="bars">{children}</div></section> }
 function Metric({ label, value, detail, alert, good }) { return <div className="metric"><span>{label}</span><strong className={alert ? 'alert-text' : good ? 'good' : ''}>{value}</strong><small>{detail}</small></div> }
 function Posture({ label, value, good }) { return <div className="posture-item"><span className={`posture-check ${good ? 'good' : 'bad'}`}>{good ? '✓' : '!'}</span><div><span>{label}</span><strong>{value}</strong></div></div> }
-function App() { const [authenticated, setAuthenticated] = useState(Boolean(sessionStorage.getItem('secondcheck.session'))); return authenticated ? <Dashboard onLogout={() => setAuthenticated(false)} /> : <AuthPanel onAuthenticated={() => setAuthenticated(true)} /> }
+function App() { const [authenticated, setAuthenticated] = useState(Boolean(sessionStorage.getItem('secondcheck.session'))); return authenticated ? <><Dashboard onLogout={() => setAuthenticated(false)} /><AgentIdentityPanel /></> : <AuthPanel onAuthenticated={() => setAuthenticated(true)} /> }
 
 createRoot(document.getElementById('root')).render(<App />)
