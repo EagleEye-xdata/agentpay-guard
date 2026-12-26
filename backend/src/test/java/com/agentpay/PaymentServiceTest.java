@@ -98,9 +98,10 @@ class PaymentServiceTest {
         var one = service.pay(g.permissionToken(), "a", "freshkart", 3000);
         var two = service.pay(g.permissionToken(), "b", "freshkart", 3000);
         assertThat(one.status()).isEqualTo("PENDING");
+        assertThat(two.status()).isEqualTo("BLOCKED");
+        assertThat(two.reason()).contains("budget");
         assertThat(balance()).isEqualTo(10_000);
         assertThat(service.decide(one.id(), g.permissionToken(), true).status()).isEqualTo("APPROVED");
-        assertThat(service.decide(two.id(), g.permissionToken(), true).reason()).contains("budget");
         assertThat(balance()).isEqualTo(7000);
         assertThatThrownBy(() -> service.decide(one.id(), g.permissionToken(), true)).hasMessageContaining("already");
     }

@@ -62,7 +62,10 @@ public class WebConfig implements WebMvcConfigurer {
         @Override
         public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
             String key = request.getHeader("X-Api-Key");
-            if (key == null || limiter.allow(ApiKeyHash.sha256(key))) return true;
+            if (key == null) key = request.getHeader("Authorization");
+            if (key == null) key = "ip:" + request.getRemoteAddr();
+            String bucket = request.getMethod() + ":" + request.getRequestURI() + ":" + ApiKeyHash.sha256(key);
+            if (limiter.allow(bucket)) return true;
             response.setStatus(429);
             response.setHeader("Retry-After", "60");
             return false;

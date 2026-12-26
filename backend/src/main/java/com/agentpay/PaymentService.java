@@ -60,9 +60,11 @@ public class PaymentService {
         require(token != null, "permissionToken is required");
         require(key != null && key.matches(KEY), "idempotencyKey must be 1-80 letters, digits or dashes");
         require(merchant != null && merchant.matches(NAME), "merchant is not a valid name");
+        require(kindOf(merchant).equals("MERCHANT"), "Unknown merchant");
         require(item != null && item.matches(ITEM), "item is not a valid name");
         require(category != null && category.matches(ITEM), "category is not a valid name");
         require(currency != null && currency.matches("[A-Z]{3}"), "currency must be a 3-letter uppercase code");
+        require(currencyOf(merchant).equals(currency), "Merchant currency does not match payment currency");
         require(amount > 0 && amount <= MAX_MONEY_PAISE, "amountPaise is outside the allowed range");
 
         // 1. Is the permission genuine?
@@ -88,18 +90,20 @@ public class PaymentService {
 
         // 4. Check the rules.
         Usage usage = usage(p.id());
-        List<String> broken = rules.brokenRules(p, state.spentPaise(), usage.dailySpent(), usage.monthlySpent(),
+        List<String> broken = rules.brokenRules(p, state.spentPaise() + state.reservedPaise(), usage.dailySpent(), usage.monthlySpent(),
                 state.revoked(), merchant, item, category, currency, amount, Instant.now());
         if (!broken.isEmpty()) {
             return save(p.id(), key, p.accountId(), merchant, item, category, currency, amount, "BLOCKED", String.join("; ", broken));
         }
         if (rules.needsUser(p, amount)) {
+            reserve(p.id(), amount);
             return save(p.id(), key, p.accountId(), merchant, item, category, currency, amount, "PENDING", "Large payment: waiting for the user");
         }
 
         // 5. Rules passed, but an explainable risk signal can still ask the user.
         Optional<RiskModel.Risk> risk = checkRisk(p.accountId(), merchant, amount, Instant.now());
         if (risk.isPresent() && risk.get().askUser()) {
+            reserve(p.id(), amount);
             return save(p.id(), key, p.accountId(), merchant, item, category, currency, amount, "PENDING",
                     "Unusual payment (risk " + Math.round(risk.get().score() * 100) + "%): " + risk.get().reasons());
         }
@@ -177,7 +181,7 @@ public class PaymentService {
                 currency, dailyLimit, monthlyLimit);
         db.sql("INSERT INTO permissions (id, account_id) VALUES (?, ?)").params(p.id(), accountId).update();
         audit.add("PERMISSION_CREATED", "id=" + p.id() + " account=" + accountId + " merchants=" + merchants
-                + " maxPerPayment=" + maxPerPayment + " maxTotal=" + maxTotal);
+                + " maxPerPayment=" + maxPerPayment + " maxTotal=" + maxTotal, ownerId);
         return new Granted(p.id(), signer.createToken(p));
     }
 
@@ -191,7 +195,7 @@ public class PaymentService {
         requireOwnedPermission(permissionId, ownerId);
         lock(permissionId);
         db.sql("UPDATE permissions SET revoked = TRUE WHERE id = ?").param(permissionId).update();
-        audit.add("PERMISSION_REVOKED", "id=" + permissionId);
+        audit.add("PERMISSION_REVOKED", "id=" + permissionId, ownerId);
     }
 
     /** The user says yes or no to a PENDING payment. A yes still has to obey every limit. */
@@ -205,29 +209,30 @@ public class PaymentService {
         Permission p = signer.readToken(token == null ? "" : token)
                 .orElseThrow(() -> new IllegalArgumentException("Permission is fake or was edited"));
         requireOwnedPermission(p.id(), ownerId);
+        Payment pay = paymentForUpdate(paymentId);
+        require(pay.permissionId() != null && pay.permissionId().equals(p.id()), "Payment not found for this permission");
         State state = lock(p.id());
-        Payment pay = db.sql("SELECT * FROM payments WHERE id = ? AND permission_id = ?")
-                .params(paymentId, p.id()).query(Payment.class).optional()
-                .orElseThrow(() -> new NoSuchElementException("Payment not found for this permission"));
         require(pay.status().equals("PENDING"), "Payment was already decided");
 
         String status = "BLOCKED";
         String reason = "Rejected by the user";
         if (approve) {
-            Usage usage = usage(p.id());
-            List<String> broken = rules.brokenRules(p, state.spentPaise(), usage.dailySpent(), usage.monthlySpent(),
+            Usage usage = usage(p.id(), paymentId);
+            List<String> broken = rules.brokenRules(p, state.spentPaise() + state.reservedPaise() - pay.amountPaise(), usage.dailySpent(), usage.monthlySpent(),
                 state.revoked(), pay.merchant(), pay.item(), pay.category(), pay.currency(), pay.amountPaise(), Instant.now());
             if (!broken.isEmpty()) {
                 reason = String.join("; ", broken);
             } else if (!moveMoney(paymentId, p, pay.merchant(), pay.amountPaise())) {
                 reason = "Not enough balance";
             } else {
+                releaseReservation(p.id(), pay.amountPaise());
                 status = "APPROVED";
                 reason = "Approved by the user";
             }
         }
+        if (!approve || !status.equals("APPROVED")) releaseReservation(p.id(), pay.amountPaise());
         db.sql("UPDATE payments SET status = ?, reason = ? WHERE id = ?").params(status, reason, paymentId).update();
-        audit.add("PAYMENT_" + status, "id=" + paymentId + " reason=" + reason);
+        audit.add("PAYMENT_" + status, "id=" + paymentId + " reason=" + reason, ownerId);
         return db.sql("SELECT * FROM payments WHERE id = ?").param(paymentId).query(Payment.class).single();
     }
 
@@ -236,9 +241,13 @@ public class PaymentService {
         Payment payment = paymentForUpdate(paymentId);
         requireOwnedAccount(payment.accountId(), ownerId);
         require(payment.status().equals("PENDING"), "Only pending payments can be cancelled");
+        if (payment.permissionId() != null) {
+            State state = lock(payment.permissionId());
+            releaseReservation(payment.permissionId(), payment.amountPaise());
+        }
         db.sql("UPDATE payments SET status = 'CANCELLED', reason = 'Cancelled by the user' WHERE id = ?")
                 .param(paymentId).update();
-        audit.add("PAYMENT_CANCELLED", "id=" + paymentId);
+        audit.add("PAYMENT_CANCELLED", "id=" + paymentId, ownerOf(payment.accountId()));
         return paymentForUpdate(paymentId);
     }
 
@@ -252,7 +261,7 @@ public class PaymentService {
                 "Merchant has insufficient balance for the refund");
         db.sql("UPDATE payments SET status = 'REFUNDED', reason = 'Refunded by the user' WHERE id = ?")
                 .param(paymentId).update();
-        audit.add("PAYMENT_REFUNDED", "id=" + paymentId + " transfer=" + transferId);
+        audit.add("PAYMENT_REFUNDED", "id=" + paymentId + " transfer=" + transferId, ownerOf(payment.accountId()));
         return paymentForUpdate(paymentId);
     }
 
@@ -278,7 +287,7 @@ public class PaymentService {
         db.sql("INSERT INTO accounts (id, kind, currency) VALUES (?, 'BANK', ?) ON CONFLICT DO NOTHING")
                 .params(sourceBank, currency).update();
         ledger.transfer(UUID.randomUUID(), sourceBank, id, openingBalance);
-        audit.add("ACCOUNT_OPENED", "id=" + id + " openingBalance=" + openingBalance);
+        audit.add("ACCOUNT_OPENED", "id=" + id + " openingBalance=" + openingBalance, ownerId);
     }
 
     // ---------- Only for the "without guard" comparison ----------
@@ -303,9 +312,20 @@ public class PaymentService {
     }
 
     private State lock(UUID permissionId) {
-        return db.sql("SELECT spent_paise, revoked FROM permissions WHERE id = ? FOR UPDATE")
+        return db.sql("SELECT spent_paise, reserved_paise, revoked FROM permissions WHERE id = ? FOR UPDATE")
                 .param(permissionId).query(State.class).optional()
                 .orElseThrow(() -> new NoSuchElementException("Permission not found"));
+    }
+
+    private void reserve(UUID permissionId, long amount) {
+        db.sql("UPDATE permissions SET reserved_paise = reserved_paise + ? WHERE id = ?")
+                .params(amount, permissionId).update();
+    }
+
+    private void releaseReservation(UUID permissionId, long amount) {
+        int updated = db.sql("UPDATE permissions SET reserved_paise = reserved_paise - ? WHERE id = ? AND reserved_paise >= ?")
+                .params(amount, permissionId, amount).update();
+        require(updated == 1, "Payment reservation is inconsistent");
     }
 
     private String kindOf(String accountId) {
@@ -333,22 +353,31 @@ public class PaymentService {
         require(owned, "Permission is not owned by the current user");
     }
 
+    private String ownerOf(String accountId) {
+        return db.sql("SELECT owner_id FROM accounts WHERE id = ?").param(accountId).query(String.class).optional().orElse(null);
+    }
+
     private Payment paymentForUpdate(UUID paymentId) {
         return db.sql("SELECT * FROM payments WHERE id = ? FOR UPDATE").param(paymentId).query(Payment.class).optional()
                 .orElseThrow(() -> new NoSuchElementException("Payment not found"));
     }
 
     private Usage usage(UUID permissionId) {
+        return usage(permissionId, null);
+    }
+
+    private Usage usage(UUID permissionId, UUID excludePaymentId) {
+        String exclusion = excludePaymentId == null ? "" : " AND id <> ? ";
         long daily = db.sql("""
                 SELECT COALESCE(SUM(amount_paise), 0) FROM payments
                 WHERE permission_id = ? AND status IN ('APPROVED', 'PENDING')
-                  AND created_at >= date_trunc('day', clock_timestamp())
-                """).param(permissionId).query(Long.class).single();
+                  AND created_at >= date_trunc('day', clock_timestamp())""" + exclusion)
+                .params(excludePaymentId == null ? new Object[]{permissionId} : new Object[]{permissionId, excludePaymentId}).query(Long.class).single();
         long monthly = db.sql("""
                 SELECT COALESCE(SUM(amount_paise), 0) FROM payments
                 WHERE permission_id = ? AND status IN ('APPROVED', 'PENDING')
-                  AND created_at >= date_trunc('month', clock_timestamp())
-                """).param(permissionId).query(Long.class).single();
+                  AND created_at >= date_trunc('month', clock_timestamp())""" + exclusion)
+                .params(excludePaymentId == null ? new Object[]{permissionId} : new Object[]{permissionId, excludePaymentId}).query(Long.class).single();
         return new Usage(daily, monthly);
     }
 
@@ -382,7 +411,8 @@ public class PaymentService {
                                       status, reason, guarded)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
                 .params(id, permissionId, key, account, merchant, item, category, currency, amount, status, reason, guarded).update();
-        audit.add("PAYMENT_" + status, "id=" + id + " merchant=" + merchant + " item=" + item + " category=" + category + " amount=" + amount + " reason=" + reason);
+        audit.add("PAYMENT_" + status, "id=" + id + " merchant=" + merchant + " item=" + item + " category=" + category + " amount=" + amount + " reason=" + reason,
+                account == null ? null : ownerOf(account));
         return db.sql("SELECT * FROM payments WHERE id = ?").param(id).query(Payment.class).single();
     }
 
@@ -390,7 +420,7 @@ public class PaymentService {
         if (!ok) throw new IllegalArgumentException(message);
     }
 
-    record State(long spentPaise, boolean revoked) {
+    record State(long spentPaise, long reservedPaise, boolean revoked) {
     }
 
     record Usage(long dailySpent, long monthlySpent) {

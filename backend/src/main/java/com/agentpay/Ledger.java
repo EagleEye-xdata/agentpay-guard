@@ -57,6 +57,11 @@ public class Ledger {
         return db.sql("""
                 SELECT (SELECT COALESCE(SUM(amount_paise), 0) FROM ledger_entries) = 0
                    AND NOT EXISTS (
+                       SELECT transfer_id
+                       FROM ledger_entries l JOIN accounts a ON a.id = l.account_id
+                       GROUP BY transfer_id
+                       HAVING SUM(amount_paise) <> 0 OR COUNT(DISTINCT a.currency) <> 1)
+                   AND NOT EXISTS (
                        SELECT 1 FROM accounts a
                        LEFT JOIN ledger_entries l ON l.account_id = a.id
                        GROUP BY a.id, a.balance_paise

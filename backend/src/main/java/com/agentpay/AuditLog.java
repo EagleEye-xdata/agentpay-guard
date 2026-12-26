@@ -26,6 +26,11 @@ public class AuditLog {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void add(String event, String details) {
+        add(event, details, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void add(String event, String details, String ownerId) {
         // Only one transaction may add a row at a time, otherwise two rows could follow
         // the same parent. The lock is released when the transaction ends. 7001 is just an id.
         db.sql("SELECT pg_advisory_xact_lock(7001)").query((rs, n) -> 1).single();
@@ -34,8 +39,8 @@ public class AuditLog {
         long seq = last == null ? 1 : last.seq() + 1;
         String prev = last == null ? START : last.hash();
         String now = Instant.now().toString();
-        db.sql("INSERT INTO audit_log (seq, created_at, event, details, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?)")
-                .params(seq, now, event, details, prev, hash(seq, now, event, details, prev)).update();
+        db.sql("INSERT INTO audit_log (seq, created_at, event, details, owner_id, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?)")
+                .params(seq, now, event, details, ownerId, prev, hash(seq, now, event, details, prev)).update();
     }
 
     /** Returns the number of the first damaged row, or 0 if everything is fine. */
@@ -56,6 +61,12 @@ public class AuditLog {
         return db.sql("SELECT * FROM audit_log ORDER BY seq DESC LIMIT 50").query(Row.class).list();
     }
 
+    public List<Row> latest(String ownerId) {
+        if (ownerId == null) return latest();
+        return db.sql("SELECT * FROM audit_log WHERE owner_id = ? ORDER BY seq DESC LIMIT 50")
+                .param(ownerId).query(Row.class).list();
+    }
+
     private static String hash(long seq, String time, String event, String details, String prev) {
         try {
             String text = String.join("\n", Long.toString(seq), time, event, details, prev);
@@ -66,6 +77,6 @@ public class AuditLog {
         }
     }
 
-    public record Row(long seq, String createdAt, String event, String details, String prevHash, String hash) {
+    public record Row(long seq, String createdAt, String event, String details, String ownerId, String prevHash, String hash) {
     }
 }

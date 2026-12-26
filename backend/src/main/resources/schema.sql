@@ -41,9 +41,12 @@ CREATE TABLE IF NOT EXISTS permissions (
     id          UUID PRIMARY KEY,
     account_id  TEXT    NOT NULL REFERENCES accounts (id),
     spent_paise BIGINT  NOT NULL DEFAULT 0,
+    reserved_paise BIGINT NOT NULL DEFAULT 0 CHECK (reserved_paise >= 0),
     revoked     BOOLEAN NOT NULL DEFAULT FALSE
     -- The limits are not here: they live inside the signed token (see PermissionSigner).
 );
+
+ALTER TABLE permissions ADD COLUMN IF NOT EXISTS reserved_paise BIGINT NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS payments (
     id              UUID PRIMARY KEY,
@@ -84,6 +87,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
     prev_hash  TEXT NOT NULL,
     hash       TEXT NOT NULL
 );
+
+ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS owner_id TEXT REFERENCES users (id);
 
 INSERT INTO accounts (id, kind) VALUES
     ('bank', 'BANK'),

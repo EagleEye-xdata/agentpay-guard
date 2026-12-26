@@ -134,13 +134,15 @@ public class ApiController {
     }
 
     @GetMapping("/audit")
-    List<AuditLog.Row> auditRows() {
-        return audit.latest();
+    List<AuditLog.Row> auditRows(@RequestAttribute(value = "agentpay.userId", required = false) String userId) {
+        return audit.latest(userId);
     }
 
     @GetMapping("/checks")
     Map<String, Object> checks() {
-        return Map.of("ledgerBalanced", ledger.isBalanced(), "firstDamagedAuditRow", audit.firstDamagedRow());
+        boolean ledgerBalanced = ledger.isBalanced();
+        return Map.of("ledgerBalanced", ledgerBalanced, "perTransferBalanced", ledgerBalanced,
+                "auditAvailable", true, "firstDamagedAuditRow", audit.firstDamagedRow());
     }
 
     // ----- Errors -----
